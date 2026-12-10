@@ -111,6 +111,15 @@ def write_slicer_loader(export_dir, scan_dicom_dirs=()):
         f"seg = slicer.util.loadSegmentation(os.path.join(views, {name + '_organs.seg.nrrd'!r}))",
         "seg.CreateClosedSurfaceRepresentation()",
         "seg.SetReferenceImageGeometryParameterFromVolumeNode(gt)",
+        "# see inside: skin nearly transparent in 3D, lighter label fill in the slice views",
+        "dn = seg.GetDisplayNode()",
+        "dn.SetOpacity2DFill(0.35)",
+        "body = seg.GetSegmentation().GetSegmentIdBySegmentName('Body (skin envelope)')",
+        "if body:",
+        "    dn.SetSegmentOpacity3D(body, 0.12)",
+        "# show the three slice planes in the 3D view (move them with the slice sliders)",
+        "for c in ('Red', 'Green', 'Yellow'):",
+        "    slicer.app.layoutManager().sliceWidget(c).mrmlSliceNode().SetSliceVisible(True)",
     ]
     for i, d in enumerate(scan_dicom_dirs):
         lines += [f"files = sorted(glob.glob(os.path.join({d!r}, '*.dcm')))",
