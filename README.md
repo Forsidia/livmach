@@ -2,6 +2,11 @@
 
 **A living digital twin of the human body: simulated, scannable, open.**
 
+[![Code licence: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+[![Anatomy: CC BY-SA 4.0](https://img.shields.io/badge/anatomy-CC%20BY--SA%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-sa/4.0/)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB.svg)
+![GPU: CUDA optional](https://img.shields.io/badge/GPU-CUDA%20optional-76B900.svg)
+
 LivMach builds a simplified but anatomically faithful model of an adult human body, with major organs,
 the main circulation, the skeleton and the body envelope. It brings that body to life with breathing, a
 heartbeat and an ECG, turns any region of it into a **phantom**, and scans that phantom with a built-in
@@ -179,7 +184,12 @@ Progress and open issues: [devlog/](devlog/README.md).
 
 ## Attribution and licence
 
-The anatomy is derived from **Z-Anatomy – The open source atlas of anatomy – CC-BY-SA 4.0**, itself based on
+**Code:** [MIT](LICENSE). This covers everything in `livmach/`, `ctsim/`, `tests/` and `tools/`.
+
+**Physics tables:** `ctsim/ctsim/data/` is derived from [XCIST](https://github.com/xcist/main), under
+BSD 3-Clause ([notice](ctsim/ctsim/data/LICENSE-XCIST)).
+
+**Anatomy:** the anatomy is derived from **Z-Anatomy – The open source atlas of anatomy – CC-BY-SA 4.0**, itself based on
 **BodyParts3D – The Database Center for Life Science – CC-BY-SA 2.1 Japan**. The built model, every export
 and the images in `docs/images/` are derivative works under **CC-BY-SA 4.0** and must keep this attribution.
 The source files and the built model are not stored here: `python -m livmach all` regenerates them.

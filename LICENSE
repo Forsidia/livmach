@@ -1,0 +1,30 @@
+MIT License
+
+Copyright (c) 2026 Shreyak Chakraborty
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------------------------------
+This licence covers the source code. Other parts of the repository keep their own
+licences:
+  * the anatomy, the built body model, every export and the images in docs/images/
+    are derived from Z-Anatomy (CC-BY-SA 4.0) and BodyParts3D (CC-BY-SA 2.1 JP) and
+    are distributed under CC-BY-SA 4.0 (see README.md, "Attribution and licence");
+  * ctsim/ctsim/data/ holds tables derived from XCIST (BSD 3-Clause, see
+    ctsim/ctsim/data/LICENSE-XCIST).
