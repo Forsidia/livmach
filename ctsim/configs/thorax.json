@@ -1,0 +1,95 @@
+{
+  "name": "upper_thorax",
+  "description": "Upper thorax CT: lung apices, clavicles, upper ribs, sternum/manubrium, upper thoracic spine, trachea, mediastinum",
+  "xcist_cfg_files": [
+    "configs/Scanner_thorax.cfg",
+    "configs/Protocol_thorax.cfg",
+    "configs/Physics_thorax.cfg",
+    "configs/Recon_thorax.cfg"
+  ],
+  "xcist_overrides": {},
+  "material_search_paths": [
+    "phantom/materials"
+  ],
+  "baseline": {
+    "builder": "thorax",
+    "json": "phantom/thorax_baseline/thorax_baseline.json",
+    "source": "${CTSIM_DATA}/Adult_Male_50percentile_Chest_Phantom_1700x1050x900/adult_male_50percentile_chest.json",
+    "z_range_mm": [
+      -25.0,
+      112.5
+    ],
+    "downsample": 2,
+    "_comment_source": "Official XCIST phantom (github.com/xcist/phantoms-voxelized). Local copy; or run: python phantom/fetch_source_data.py thorax and point this at phantom/downloads/xcist_chest_male/..."
+  },
+  "scan": {
+    "z_range_mm": [
+      -64.0,
+      64.0
+    ],
+    "slices_per_segment": 32,
+    "slice_interval_mm": 1.0
+  },
+  "quick": {
+    "scan": {
+      "z_range_mm": [
+        30.0,
+        62.0
+      ]
+    },
+    "xcist_overrides": {
+      "protocol.viewsPerRotation": 492,
+      "protocol.viewCount": 492,
+      "protocol.stopViewId": 491
+    }
+  },
+  "calibration": {
+    "water_diameter_mm": 300.0,
+    "slices": 16
+  },
+  "output_dir": "output/thorax",
+  "dicom": {
+    "patient_name": "SYNTHETIC^THORAX_PHANTOM",
+    "patient_id": "SYNTH-THORAX-0001",
+    "study_description": "SYNTHETIC Upper Thorax CT (XCIST simulation, not clinical)",
+    "series_description": "SYNTH Thorax CT 1.0mm standard",
+    "body_part": "CHEST",
+    "kvp": 120,
+    "single_collimation_width": 0.625,
+    "total_collimation_width": 40.0,
+    "data_collection_diameter": 500.0,
+    "window": [
+      -600,
+      1500
+    ]
+  },
+  "validation": {
+    "hu_classes": {
+      "lung": [
+        -950,
+        -500,
+        60,
+        30
+      ],
+      "fat": [
+        -150,
+        -50,
+        40,
+        15
+      ],
+      "soft_tissue": [
+        0,
+        100,
+        30,
+        15
+      ],
+      "bone": [
+        300,
+        3000,
+        150,
+        150
+      ]
+    },
+    "_comment": "class: [GT HU low, GT HU high, |bias| tolerance HU, max local GT range (3x3x3) HU to count as uniform]"
+  }
+}

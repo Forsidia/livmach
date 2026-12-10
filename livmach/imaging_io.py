@@ -13,7 +13,7 @@ import os
 
 import numpy as np
 
-NOTE = ("SYNTHETIC GROUND TRUTH - nominal CT numbers of the livmach-body computational phantom "
+NOTE = ("SYNTHETIC GROUND TRUTH - nominal CT numbers of the LivMach computational phantom "
         "(Z-Anatomy derived). Not an acquisition, not a simulation of one. NOT FOR DIAGNOSTIC USE.")
 
 
@@ -49,7 +49,7 @@ def write_seg_nrrd(path, labels_zyx, spacing, origin_lps, segments):
     return write_nrrd(path, labels_zyx.astype(np.uint8), spacing, origin_lps, extra=ex)
 
 
-def write_dicom_ct(out_dir, hu_zyx, spacing, origin_lps, series_description, patient_name="SYNTHETIC^LIVMACH_BODY",
+def write_dicom_ct(out_dir, hu_zyx, spacing, origin_lps, series_description, patient_name="SYNTHETIC^LIVMACH",
                    window=(40, 400)):
     import pydicom  # noqa: F401
     from pydicom.dataset import FileDataset, FileMetaDataset
@@ -75,10 +75,10 @@ def write_dicom_ct(out_dir, hu_zyx, spacing, origin_lps, series_description, pat
         ds.PatientBirthDate, ds.PatientSex = "", "O"
         ds.StudyDate = ds.SeriesDate = ds.ContentDate = date
         ds.StudyTime = ds.SeriesTime = ds.ContentTime = tm
-        ds.StudyDescription = "SYNTHETIC livmach-body phantom (ground truth, not clinical)"
+        ds.StudyDescription = "SYNTHETIC LivMach phantom (ground truth, not clinical)"
         ds.SeriesDescription = series_description[:64]
         ds.SeriesNumber, ds.InstanceNumber = 900, k + 1
-        ds.Manufacturer = "livmach-body (synthetic)"
+        ds.Manufacturer = "LivMach (synthetic)"
         ds.ImageComments = NOTE
         ds.BurnedInAnnotation = "NO"
         ds.ImagePositionPatient = [float(origin_lps[0]), float(origin_lps[1]), float(origin_lps[2] + k * spacing)]
@@ -102,7 +102,7 @@ def write_slicer_loader(export_dir, scan_dicom_dirs=()):
     name = os.path.basename(os.path.normpath(export_dir))
     v = os.path.join(export_dir, "views")
     lines = [
-        "# Load a livmach-body export into 3D Slicer:  Slicer --python-script open_in_slicer.py",
+        "# Load a LivMach export into 3D Slicer:  Slicer --python-script open_in_slicer.py",
         "import glob, os, slicer",
         f"views = {v!r}",
         f"gt = slicer.util.loadVolume(os.path.join(views, {name + '_groundtruth_HU.nrrd'!r}))",

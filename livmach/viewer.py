@@ -1,4 +1,4 @@
-"""livmach-body viewer: real-time 3D view of the body model.
+"""LivMach Body viewer: real-time 3D view of the body model.
 
     python -m livmach view
 
@@ -7,15 +7,16 @@ Simulation mode   breathing + heartbeat, animated on the GPU: every organ mesh c
                   adds r*B + c*H + a*P. Per frame only three uniforms per actor change; no vertex data moves.
 Phantom mode      motion frozen at chosen phases; a box widget selects the scan region, scan settings below it;
                   export writes the XCIST phantom + ctsim config (+ Slicer / DICOM ground truth) and can run
-                  ctsim right away.
+                  a simulated CT scan right away (bundled ctsim, fast GPU/CPU backend by default).
 Click an organ to identify it (picking uses the rest pose).
 """
 import os
+import sys
 import time
 
 import numpy as np
 
-from . import CTSIM_ROOT, MODEL_DIR, tissues
+from . import MODEL_DIR, ROOT, tissues
 from .catalog import SYSTEMS
 from .contrast import LABELS as CONTRAST_LABELS
 from .motion import Motion, cardiac_phase, pulse_phase, respiratory_phase
@@ -92,7 +93,7 @@ def run(smoke_dir=None):
     class Window(QtWidgets.QMainWindow):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("livmach-body: digital twin viewer")
+            self.setWindowTitle("LivMach")
             self.model = Model()
             self.meta = self.model.meta
             self.motion = Motion(self.meta)
@@ -102,6 +103,7 @@ def run(smoke_dir=None):
             self.playing = True
             self.last_cfg = None
             self.last_out = None
+            self.monitor = None
 
             split = QtWidgets.QSplitter()
             self.setCentralWidget(split)
@@ -110,10 +112,12 @@ def run(smoke_dir=None):
             scroll = QtWidgets.QScrollArea()
             scroll.setWidget(panel)
             scroll.setWidgetResizable(True)
-            scroll.setMinimumWidth(380)
+            scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)   # panel fits its width
+            scroll.setMinimumWidth(420)
             split.addWidget(scroll)
             split.addWidget(self.pl)
             split.setStretchFactor(1, 1)
+            split.setSizes([440, 1400])
             self.lay = QtWidgets.QVBoxLayout(panel)
 
             self._build_scene()
@@ -128,6 +132,10 @@ def run(smoke_dir=None):
             self.log.setMaximumBlockCount(2000)
             self.log.setMinimumHeight(140)
             self.lay.addWidget(self.log)
+            # let combo boxes shrink with the panel (long export names otherwise force it wider)
+            for cb in panel.findChildren(QtWidgets.QComboBox):
+                cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                cb.setMinimumContentsLength(8)
             self.status = self.statusBar()
             self.fps_label = QtWidgets.QLabel()
             self.status.addPermanentWidget(self.fps_label)
@@ -254,7 +262,7 @@ def run(smoke_dir=None):
                     c.setIcon(0, self._swatch(col))
                 self.sys_items[s] = it
             self.tree.itemChanged.connect(self._item_changed)
-            self.tree.setColumnWidth(0, 230)
+            self.tree.setColumnWidth(0, 220)
             v.addWidget(self.tree)
             row = QtWidgets.QHBoxLayout()
             for txt in ("front", "back", "left", "right"):
@@ -285,6 +293,7 @@ def run(smoke_dir=None):
         def _build_sim_tab(self):
             w = QtWidgets.QWidget()
             f = QtWidgets.QFormLayout(w)
+            f.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
             self.play_btn = QtWidgets.QPushButton("Pause")
             self.play_btn.clicked.connect(self._toggle_play)
             f.addRow(self.play_btn)
@@ -305,8 +314,22 @@ def run(smoke_dir=None):
             f.addRow("Breathing depth", self.depth)
             f.addRow("Time scale", self.speed)
             self.phase_label = QtWidgets.QLabel()
+            self.phase_label.setMinimumWidth(10)
             f.addRow("Phase", self.phase_label)
+            mb = QtWidgets.QPushButton("Body monitor…")
+            mb.setToolTip("Bedside-monitor window in sync with the simulation; exports ECG as DICOM")
+            mb.clicked.connect(self._open_monitor)
+            f.addRow(mb)
             return w
+
+        def _open_monitor(self):
+            if self.monitor is None:
+                from .monitor import BodyMonitor
+                self.monitor = BodyMonitor(self, log=self._log)
+                self.monitor.weasis_btn.clicked.connect(
+                    lambda: self._weasis([self.monitor.last_ecg]) if self.monitor.last_ecg else None)
+            self.monitor.show()
+            self.monitor.raise_()
 
         def _toggle_play(self):
             self.playing = not self.playing
@@ -333,8 +356,12 @@ def run(smoke_dir=None):
                 c = cardiac_phase(t, self.hr.value()) if self.heart_on.isChecked() else 0
                 a = pulse_phase(t, self.hr.value()) if self.heart_on.isChecked() else 0
                 self._set_phase(r, c, a)
-                self.phase_label.setText(f"breath {r:.2f}   heart {c:.2f}   pulse {a:.2f}")
+                self.phase_label.setText(f"breath {r:.2f}  heart {c:.2f}  pulse {a:.2f}")
                 self.pl.render()
+                if self.monitor is not None:
+                    self.monitor.tick(t, {"hr": self.hr.value(), "rr": self.rr.value(),
+                                          "depth": self.depth.value() / 100, "heart_on": self.heart_on.isChecked(),
+                                          "breath_on": self.breath_on.isChecked()})
             self.frames += 1
             now = time.perf_counter()
             if now - self.fps_t > 1.0:
@@ -345,6 +372,7 @@ def run(smoke_dir=None):
         def _build_phantom_tab(self):
             w = QtWidgets.QWidget()
             f = QtWidgets.QFormLayout(w)
+            f.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
             self.preset = QtWidgets.QComboBox()
             self.presets = {"Chest": ["lung_left", "lung_right"], "Heart": ["heart"], "Upper abdomen": ["liver", "stomach", "spleen"],
                             "Kidneys": ["kidney_left", "kidney_right"], "Pelvis": ["pelvis", "bladder"], "Head": ["skull"],
@@ -371,8 +399,10 @@ def run(smoke_dir=None):
             self.c_phase = QtWidgets.QSlider(QtCore.Qt.Horizontal); self.c_phase.setRange(0, 100)
             self.r_phase.valueChanged.connect(self._phantom_phase)
             self.c_phase.valueChanged.connect(self._phantom_phase)
-            f.addRow("Breathing (exhale→inhale)", self.r_phase)
-            f.addRow("Heart (diastole→systole)", self.c_phase)
+            self.r_phase.setToolTip("Breathing phase: 0 = end-exhale, 1 = end-inhale")
+            self.c_phase.setToolTip("Cardiac phase: 0 = diastole, 1 = end-systole")
+            f.addRow("Breathing phase", self.r_phase)
+            f.addRow("Cardiac phase", self.c_phase)
             self.contrast = QtWidgets.QComboBox()
             for key, label in CONTRAST_LABELS.items():
                 self.contrast.addItem(label, key)
@@ -389,14 +419,20 @@ def run(smoke_dir=None):
             self.name = QtWidgets.QLineEdit("chest")
             f.addRow("Export name", self.name)
             self.scan_mode = QtWidgets.QComboBox()
-            self.scan_mode.addItems(["Export only", "Export + ctsim quick scan (1 segment)", "Export + ctsim full scan"])
-            # scan simulation is parked until a faster CT / X-ray simulator is connected: keep the options, greyed out
-            for i in (1, 2):
-                item = self.scan_mode.model().item(i)
-                item.setEnabled(False)
-                item.setToolTip("Disabled for now: CT/X-ray scan simulation will be connected here")
-            self.scan_mode.setToolTip("Scan simulation (ctsim) is disabled for now; the export works without it")
+            self.scan_mode.addItems(["Export only", "Export + quick CT scan (32 mm)", "Export + full CT scan"])
+            self.scan_mode.setCurrentIndex(1)
+            self.scan_mode.setToolTip("Simulated CT of the exported phantom (polychromatic X-ray physics, noise, "
+                                      "FBP reconstruction) written as a DICOM series next to the ground truth")
             f.addRow("Scan simulation", self.scan_mode)
+            from .ctscan import backends
+            self.scan_backend = QtWidgets.QComboBox()
+            self.scan_backend.addItem("Fast (GPU / CPU, seconds)", "fast")
+            self.scan_backend.addItem("XCIST (CPU, minutes to hours)", "xcist")
+            if "xcist" not in backends():
+                it = self.scan_backend.model().item(1)
+                it.setEnabled(False)
+                it.setToolTip("Install gecatsim (ctsim/requirements-xcist.txt) to enable")
+            f.addRow("Scanner", self.scan_backend)
             self.scan_info = QtWidgets.QLabel()
             self.scan_info.setWordWrap(True)
             f.addRow(self.scan_info)
@@ -404,15 +440,71 @@ def run(smoke_dir=None):
             b.clicked.connect(self._export)
             self.export_btn = b
             f.addRow(b)
-            row = QtWidgets.QHBoxLayout()
-            for txt, fn in (("X-ray AP", lambda: self._xray("AP")), ("X-ray LAT", lambda: self._xray("LAT")),
-                            ("Open in Slicer", self._open_slicer), ("Open in Weasis", self._open_weasis)):
+            erow = QtWidgets.QHBoxLayout()
+            self.exports = QtWidgets.QComboBox()
+            self.exports.setToolTip("Exports on disk (output/ctsim, output/ecg); Open in Slicer / Weasis use this one")
+            self.exports.currentIndexChanged.connect(self._export_selected)
+            erow.addWidget(self.exports, 1)
+            for txt, fn, tip in (("⟳", self._refresh_exports, "Rescan the output folder"),
+                                 ("…", self._browse_export, "Browse for an export folder anywhere")):
+                bb = QtWidgets.QToolButton()
+                bb.setText(txt)
+                bb.setToolTip(tip)
+                bb.clicked.connect(fn)
+                erow.addWidget(bb)
+            f.addRow(QtWidgets.QLabel("Saved exports (Open in Slicer / Weasis uses the selected one)"))
+            f.addRow(erow)
+            row = QtWidgets.QGridLayout()
+            for i, (txt, fn) in enumerate((("X-ray AP", lambda: self._xray("AP")), ("X-ray LAT", lambda: self._xray("LAT")),
+                                           ("Open in Slicer", self._open_slicer), ("Open in Weasis", self._open_weasis))):
                 bb = QtWidgets.QPushButton(txt)
                 bb.clicked.connect(fn)
-                row.addWidget(bb)
+                row.addWidget(bb, i // 2, i % 2)
             f.addRow(row)
             self._set_box(*self._region_box(self.presets["Chest"]))
+            self._refresh_exports()
             return w
+
+        # ------------------------------------------------------------ saved exports
+        def _refresh_exports(self, select=None):
+            items = []
+            for kind in ("ctsim", "ecg"):
+                base = os.path.join(ROOT, "output", kind)
+                if not os.path.isdir(base):
+                    continue
+                for d in os.listdir(base):
+                    p = os.path.join(base, d)
+                    if os.path.isdir(os.path.join(p, "views")) or os.path.isdir(os.path.join(p, "scans")) \
+                            or os.path.isfile(os.path.join(p, "ECG.dcm")):
+                        items.append((os.path.getmtime(p), kind, d, p))
+            items.sort(reverse=True)
+            select = select or self.last_out
+            self.exports.blockSignals(True)
+            self.exports.clear()
+            for mt, kind, d, p in items:
+                n_scans = len(self._scan_dicom_dirs(p))
+                tag = "ECG" if kind == "ecg" else (f"phantom + {n_scans} scan(s)" if n_scans else "phantom")
+                when = time.strftime("%d %b %H:%M", time.localtime(mt))
+                self.exports.addItem(f"{d}   [{tag}, {when}]", p)
+            if select and os.path.isdir(select) and self.exports.findData(select) < 0:
+                self.exports.addItem(os.path.basename(select) + "   [browsed]", select)
+            i = self.exports.findData(select) if select else 0
+            self.exports.setCurrentIndex(max(i, 0))
+            self.exports.blockSignals(False)
+            self._export_selected()
+
+        def _export_selected(self, *_):
+            p = self.exports.currentData()
+            if p:
+                self.last_out = p
+                cfg = os.path.join(p, "ctsim_config.json")
+                self.last_cfg = cfg if os.path.isfile(cfg) else None
+
+        def _browse_export(self):
+            d = QtWidgets.QFileDialog.getExistingDirectory(self, "Export folder (with views/, scans/ or ECG.dcm)",
+                                                           os.path.join(ROOT, "output"))
+            if d:
+                self._refresh_exports(select=d)
 
         def _region_box(self, keys):
             c, zs = region_around(self.model, keys)
@@ -466,9 +558,9 @@ def run(smoke_dir=None):
             sz = self.spin["Size Z"].value()
             n_seg = max(1, int(sz // 32))
             fov = float(np.clip(max(self.spin["Size X"].value(), self.spin["Size Y"].value()), 200, 500))
-            self.scan_info.setText(f"Scan: {n_seg} x 32 mm axial segments ({n_seg * 32} mm, 1 mm slices), recon FOV "
-                                   f"{fov:.0f} mm, 120 kVp (ctsim thorax protocol). The phantom keeps the whole body "
-                                   f"cross-section in-plane.")
+            self.scan_info.setText(f"Scan: {n_seg * 32} mm ({n_seg * 32} x 1 mm slices; quick: 32), recon FOV "
+                                   f"{fov:.0f} mm, 120 kVp, 200 mAs, 984 views (thorax protocol). The phantom keeps "
+                                   f"the whole body cross-section in-plane.")
 
         def _phantom_phase(self, *_):
             if self.tabs.currentIndex() == 1:
@@ -508,34 +600,41 @@ def run(smoke_dir=None):
             if not cfg:
                 return
             self.last_cfg, self.last_out = cfg, os.path.dirname(cfg)
+            self._refresh_exports(select=self.last_out)
             mode = self.scan_mode.currentIndex()
             if mode == 0:
                 return
-            py = os.path.join(CTSIM_ROOT, ".venv", "bin", "python")
-            args = [os.path.join(CTSIM_ROOT, "generate_icrp_ct.py"), "--config", cfg, "--skip-slicer"]
+            # separate process: the GUI stays responsive and the scan's GPU memory is gone when it ends
+            py = sys.executable
+            args = ["-u", "-m", "livmach", "scan", cfg, "--backend", self.scan_backend.currentData()]
             if mode == 1:
                 args.append("--quick")
             self.proc = QtCore.QProcess(self)
-            self.proc.setWorkingDirectory(CTSIM_ROOT)
+            self.proc.setWorkingDirectory(ROOT)
             self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
             self.proc.readyReadStandardOutput.connect(
                 lambda: self._log(bytes(self.proc.readAllStandardOutput()).decode(errors="replace")))
-            self.proc.finished.connect(lambda code, _s: self._log(f"[ctsim] finished with exit code {code}"))
-            self._log(f"[ctsim] {py} {' '.join(args)}")
+            self.proc.finished.connect(lambda code, _s: (self._log(f"[scan] finished with exit code {code}"),
+                                                         self._refresh_exports()))
+            self._log(f"[scan] {py} {' '.join(args)}")
             self.proc.start(py, args)
 
-        def _scan_dicom_dirs(self):
-            if not self.last_out:
+        def _scan_dicom_dirs(self, folder=None):
+            folder = folder or self.last_out
+            if not folder:
                 return []
             out = []
-            for root, dirs, _ in os.walk(os.path.join(self.last_out, "scans")):
+            for root, dirs, _ in os.walk(os.path.join(folder, "scans")):
                 if os.path.basename(root) == "DICOM":
                     out.append(root)
-            return out
+            return sorted(out)
 
         def _open_slicer(self):
             if not self.last_out:
-                self._log("Export a phantom first.")
+                self._log("Export a phantom first, or pick a saved export.")
+                return
+            if not os.path.isdir(os.path.join(self.last_out, "views")):
+                self._log(f"[slicer] {self.last_out} has no phantom views (ECG? open it in Weasis)")
                 return
             from .imaging_io import write_slicer_loader
             # Slicer cannot parse multi-line --python-code: hand it a script file instead
@@ -545,9 +644,17 @@ def run(smoke_dir=None):
 
         def _open_weasis(self):
             if not self.last_out:
-                self._log("Export a phantom first.")
+                self._log("Export a phantom first, or pick a saved export.")
                 return
-            dirs = [os.path.join(self.last_out, "views", "DICOM_groundtruth")] + self._scan_dicom_dirs()
+            if os.path.isfile(os.path.join(self.last_out, "ECG.dcm")):
+                return self._weasis([self.last_out])
+            gt = os.path.join(self.last_out, "views", "DICOM_groundtruth")
+            self._weasis(([gt] if os.path.isdir(gt) else []) + self._scan_dicom_dirs())
+
+        def _weasis(self, dirs):
+            if not dirs:
+                self._log("[weasis] nothing to open")
+                return
             arg = "$dicom:get " + " ".join(f'-l "{d}"' for d in dirs)
             QtCore.QProcess.startDetached(WEASIS, [arg])
             self._log(f"[weasis] opening {', '.join(dirs)}")
@@ -577,9 +684,12 @@ def run(smoke_dir=None):
             win._log(f"[smoke] {name}: {win.fps_label.text()}")
 
         steps = [(1500, lambda: (win._toggle_play(), win._set_phase(0, 0, 0), win.pl.render())),
-                 (1800, lambda: shot("rest")), (1900, win._toggle_play), (2500, lambda: shot("simulation")), (2600, lambda: win.tabs.setCurrentIndex(1)),
-                 (2700, lambda: win.r_phase.setValue(100)), (4000, lambda: shot("phantom")),
-                 (4100, lambda: print(win.log.toPlainText())), (4200, app.quit)]
+                 (1800, lambda: shot("rest")), (1900, win._toggle_play), (2000, win._open_monitor),
+                 (2500, lambda: shot("simulation")),
+                 (8500, lambda: win.monitor.grab().save(os.path.join(smoke_dir, "monitor.png"))),
+                 (8600, lambda: win.tabs.setCurrentIndex(1)),
+                 (8700, lambda: win.r_phase.setValue(100)), (10000, lambda: shot("phantom")),
+                 (10100, lambda: print(win.log.toPlainText())), (10200, app.quit)]
         for ms, fn in steps:
             QtCore.QTimer.singleShot(ms, fn)
     app.exec()

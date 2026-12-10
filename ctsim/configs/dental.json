@@ -1,0 +1,44 @@
+{
+  "name": "dental_maxillofacial",
+  "description": "Dental / maxillofacial CT: skull base to hyoid incl. maxilla, mandible, teeth & roots, nasal cavity, paranasal sinuses, C1-C3",
+  "xcist_cfg_files": ["configs/Scanner_dental.cfg", "configs/Protocol_dental.cfg",
+                      "configs/Physics_dental.cfg", "configs/Recon_dental.cfg"],
+  "xcist_overrides": {},
+  "material_search_paths": ["phantom/materials"],
+  "baseline": {
+    "builder": "dental",
+    "json": "phantom/dental_baseline/dental_baseline.json",
+    "source": "phantom/downloads/slicer_predental/PreDentalSurgery.gipl.gz",
+    "src_kind": "gipl",
+    "_comment_calibration": "CBCT grey values are not HU. Air is clipped to grey 0 inside the FOV; soft-tissue peak auto-detected (~410) and mapped to +40 HU.",
+    "grey_air": 0.0,
+    "hu_soft": 40.0,
+    "e_eff_kev": 60.0,
+    "metal_hu": 2600.0,
+    "remove_metal": true,
+    "metal_dilate_vox": 3
+  },
+  "scan": {"z_range_mm": [-80.0, 64.0], "slices_per_segment": 48, "slice_interval_mm": 0.5},
+  "quick": {
+    "scan": {"z_range_mm": [-49.0, -25.0]},
+    "xcist_overrides": {"protocol.viewsPerRotation": 492, "protocol.viewCount": 492, "protocol.stopViewId": 491}
+  },
+  "calibration": {"water_diameter_mm": 160.0, "slices": 16},
+  "output_dir": "output/dental",
+  "dicom": {
+    "patient_name": "SYNTHETIC^DENTAL_PHANTOM", "patient_id": "SYNTH-DENTAL-0001",
+    "study_description": "SYNTHETIC Dental/Maxillofacial CT (XCIST simulation, not clinical)",
+    "series_description": "SYNTH Dental CT 0.5mm bone",
+    "body_part": "HEAD", "kvp": 120,
+    "single_collimation_width": 0.5, "total_collimation_width": 32.0, "data_collection_diameter": 229.0,
+    "window": [600, 3000]
+  },
+  "validation": {
+    "hu_classes": {
+      "soft_tissue": [0, 100, 40, 40],
+      "bone":        [300, 1500, 150, 200],
+      "teeth":       [1500, 5000, 300, 400]
+    },
+    "_comment": "class: [GT HU low, GT HU high, |bias| tolerance HU, max local GT range (3x3x3) HU to count as uniform]"
+  }
+}

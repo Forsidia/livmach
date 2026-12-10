@@ -1,4 +1,4 @@
-"""livmach-body command line.
+"""LivMach command line.
 
     python -m livmach fetch                 download the Z-Anatomy FBX models (SHA-256 checked)
     python -m livmach extract               Blender (headless): pull the catalogue's organs out of the FBX files
@@ -7,6 +7,7 @@
     python -m livmach view                  interactive 3D viewer with X-ray preview
     python -m livmach xray [--view LAT]     save an X-ray preview PNG
     python -m livmach export-ctsim --name chest --around lung_left,lung_right [--contrast arterial]
+    python -m livmach scan output/ctsim/chest/ctsim_config.json [--quick] [--backend fast|xcist]
     python -m livmach info                  organs, volumes, triangle counts
 """
 import argparse
@@ -38,6 +39,12 @@ def main(argv=None):
     p.add_argument("--contrast", default="none", choices=["none", "arterial", "portal_venous"],
                    help="iodinated contrast phase (default none)")
     p.add_argument("--contrast-dose", type=float, default=1.0, help="scale of the contrast iodine amounts (default 1)")
+    p = sub.add_parser("scan", help="simulated CT of an exported phantom (bundled ctsim, fast backend by default)")
+    p.add_argument("config", help="ctsim_config.json written by export-ctsim")
+    p.add_argument("--quick", action="store_true", help="one 32 mm segment, 492 views")
+    p.add_argument("--backend", choices=["fast", "xcist"], default=None,
+                   help="fast: GPU/CPU, seconds (default); xcist: XCIST/gecatsim, CPU, minutes to hours")
+    p.add_argument("--seed", type=int, default=None, help="noise seed")
     a = ap.parse_args(argv)
 
     keys = set(a.organs.split(",")) if getattr(a, "organs", None) else None
@@ -81,6 +88,10 @@ def main(argv=None):
             center, zs = a.center, a.z_size
         export(a.name, center, zs, voxel_mm=a.voxel, supersample=a.supersample, out_dir=a.out, model=m,
                contrast=a.contrast, contrast_dose=a.contrast_dose)
+    if a.cmd == "scan":
+        from .ctscan import scan
+        ok, _ = scan(a.config, quick=a.quick, backend=a.backend, seed=a.seed)
+        return 0 if ok else 1
     return 0
 
 

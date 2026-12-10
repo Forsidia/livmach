@@ -3,8 +3,9 @@
 **A living digital twin of the human body: simulated, scannable, open.**
 
 LivMach builds a simplified but anatomically faithful model of an adult human body, with major organs,
-the main circulation, the skeleton and the body envelope. It brings that body to life with breathing and
-a heartbeat, and turns any region of it into a **phantom** that X-ray and CT simulators can scan.
+the main circulation, the skeleton and the body envelope. It brings that body to life with breathing, a
+heartbeat and an ECG, turns any region of it into a **phantom**, and scans that phantom with a built-in
+**CT simulator** (seconds on a GPU) or with XCIST.
 
 ![LivMach viewer in phantom mode](docs/images/viewer_phantom_mode.png)
 
@@ -29,7 +30,9 @@ The new one starts from a whole body and works inward.
 | **Digital twin** | 40 structures from the open [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas, each a watertight solid with a tissue material (density and ICRU 46 elemental composition) |
 | **Simulation mode** | real-time 3D viewer with breathing (diaphragm, chest wall, abdominal organs) and heartbeat (cardiac contraction, arterial pulse), animated on the GPU |
 | **Phantom mode** | drag a box over any region, choose voxel size, breathing and cardiac phase and **iodinated contrast** (arterial / portal venous), and export |
-| **Phantom export** | XCIST voxel phantom ([ctsim](https://github.com/Forsidia/ctsim)-compatible), ground-truth CT volume and organ segmentation for **3D Slicer**, DICOM for **Weasis** or any DICOM viewer |
+| **Phantom export** | XCIST voxel phantom (usable with [XCIST](https://github.com/xcist/main) directly), ground-truth CT volume and organ segmentation for **3D Slicer**, DICOM for **Weasis** or any DICOM viewer |
+| **CT simulation** | bundled [`ctsim/`](ctsim/README.md): polychromatic X-ray physics, bowtie, detector, quantum and electronic noise, beam-hardening correction, FBP; a 288-slice chest in **8 s on the GPU**, 90 s on the CPU; XCIST as an optional, slower backend |
+| **Body monitor** | bedside-monitor window: ECG (lead II), SpO2 pleth, respiration, HR / SpO2 / RR, in sync with the 3D heart and lungs; **12-lead ECG export as DICOM** for any duration |
 | **X-ray preview** | instant AP / lateral radiograph of the body or the chosen region |
 | **Fast** | the full model rebuilds from the source atlas in ~1 min; a 1 mm chest phantom (385 M sub-voxels) exports in ~20 s on an NVIDIA GPU, ~23 s on the CPU alone |
 
@@ -38,10 +41,12 @@ The new one starts from a whole body and works inward.
 <img src="docs/images/contrast_arterial.png" height="180" alt="Arterial-phase ground truth">
 </p>
 
+![Simulated contrast CT of the chest (top) against ground truth (bottom)](docs/images/ct_scan_fast.png)
+
 ## Quick start (Ubuntu, Python 3.12)
 
 ```bash
-git clone git@github.com:Forsidia/livmach-body.git && cd livmach-body
+git clone git@github.com:Forsidia/livmach.git && cd livmach
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r requirements.txt
 uv pip install --python .venv/bin/python cupy-cuda12x      # optional: NVIDIA GPU acceleration
@@ -63,6 +68,9 @@ python -m livmach xray --view AP               # X-ray preview PNG
 python -m livmach export-ctsim --name chest --around lung_left,lung_right
 python -m livmach export-ctsim --name heart_cta --around heart --contrast arterial
 python -m livmach export-ctsim --name head --center 0 0 1650 --z-size 128 --voxel 0.5
+python -m livmach scan output/ctsim/heart_cta/ctsim_config.json            # simulated CT (fast backend)
+python -m livmach scan output/ctsim/heart_cta/ctsim_config.json --quick    # 32 mm only
+python -m livmach scan output/ctsim/heart_cta/ctsim_config.json --backend xcist   # XCIST (optional, slow)
 ```
 
 Each export goes to `output/ctsim/<name>/`:
@@ -74,7 +82,11 @@ Each export goes to `output/ctsim/<name>/`:
 | `views/<name>_organs.seg.nrrd` | named, coloured organ segmentation (3D Slicer) |
 | `views/DICOM_groundtruth/` | ground truth as a CT DICOM series (Weasis, any viewer) |
 | `views/open_in_slicer.py` | `Slicer --python-script …` loads it all: translucent skin, organs in 3D, slice planes |
-| `ctsim_config.json` | ready-made ctsim configuration for scanning the phantom |
+| `ctsim_config.json` | scan configuration (scanner, protocol, recon, backend) for `livmach scan` |
+| `scans/<case>/DICOM/` | simulated CT series, with `preview.png`, `metadata.json`, `validation_report.json` |
+
+ECG exports go to `output/ecg/<…>/ECG.dcm`: 12-Lead ECG Waveform Storage up to 16 s, General ECG
+Waveform Storage for longer recordings (int16, 2.5 µV/LSB, 250–1000 Hz). Weasis shows them with its ECG viewer.
 
 ## The viewer
 
@@ -82,17 +94,36 @@ Each export goes to `output/ctsim/<name>/`:
   tissue, density, CT number and volume.
 * **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale. Motion is applied
   in a vertex shader, so the GPU moves the vertices and each frame only updates three numbers per organ.
+* **Body monitor** (button in the Simulation tab, opens its own window): ECG lead II, pleth, respiration
+  and HR / SpO2 / RR, driven by the same clock as the 3D motion: the R wave comes just before each
+  contraction. *Export ECG DICOM* writes 12-lead or lead II, any duration from 1 s to 10 min.
+  The ECG is a heart-vector model projected on the 12 leads, so the leads are mutually consistent.
 * **Phantom:** the yellow box is the scan region (drag it, type centre and size, or pick a preset). Settings
-  are voxel size, supersampling, breathing and cardiac phase, and contrast phase and dose. *Export*,
-  *X-ray AP/LAT*, *Open in Slicer*, *Open in Weasis*.
-* **Scan simulation** (greyed out for now): the hook for running a CT / X-ray simulator directly after
-  export. ctsim works today from the command line. A faster simulator will be connected here.
+  are voxel size, supersampling, breathing and cardiac phase, and contrast phase and dose.
+* **Scan simulation:** *Export only*, *Export + quick CT scan* (32 mm) or *Export + full CT scan*, with
+  the fast scanner (default) or XCIST (if installed). The scan runs in a background process and its log
+  streams into the viewer.
+* **Saved exports:** every export in `output/` (phantoms with their scans, and ECGs), newest first, or
+  *Browse…* for any folder. *Open in Slicer* / *Open in Weasis* open the selected one, including the
+  simulated scans and ECGs.
+
+### Body monitor and ECG
+
+The body monitor shows the twin's vital signs live, like a bedside monitor, and follows the 3D model:
+change the heart rate or breathing in the Simulation tab and the traces and numbers follow.
+
+![LivMach body monitor: ECG lead II, pleth and respiration with HR, SpO2 and RR](docs/images/body_monitor.png)
+
+*Export ECG DICOM* records the current rhythm as a standard DICOM ECG waveform. Here is a 10 s 12-lead
+export opened in Weasis's ECG viewer (*Saved exports → Open in Weasis*):
+
+![12-lead ECG exported from LivMach, opened in Weasis](docs/images/weasis_ecg.png)
 
 ### Ground truth or simulated scan?
 
 The export is the **ground truth**: every tissue has its exact nominal CT number and edges are perfectly
-sharp. A scan simulation (for example ctsim/XCIST) shows what a scanner would *measure*: noise, blur, beam
-hardening, partial volume and reconstruction artifacts. Use the ground truth to see the anatomy. Use a
+sharp. A scan simulation (`livmach scan`, or the viewer's scan option) shows what a scanner would
+*measure*: noise, blur, residual beam hardening, partial volume and reconstruction artifacts. Use the ground truth to see the anatomy. Use a
 simulated scan when images must behave like real acquisitions.
 
 ### Why the heart is invisible without contrast
@@ -110,6 +141,8 @@ Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids �
                           viewer (GPU motion) ◄──────────────────────┤
                                                                      ▼
                        region + phase + contrast ──► exact voxelisation ──► XCIST phantom, NRRD, DICOM
+                                                                     │
+                                         ctsim (fast GPU/CPU or XCIST) ──► simulated CT DICOM
 ```
 
 | module | role |
@@ -120,7 +153,10 @@ Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids �
 | `livmach/motion.py` | breathing and heartbeat displacement fields and waveforms |
 | `livmach/raster.py`, `livmach/voxel.py` | winding-number rasterisation (CUDA / Numba / NumPy, identical results), tissue layers |
 | `livmach/export_ctsim.py`, `livmach/xcist_io.py`, `livmach/imaging_io.py` | phantom, NRRD, segmentation and DICOM writers |
+| `livmach/ecg.py`, `livmach/monitor.py` | heart-vector ECG model, DICOM ECG writer, body monitor window |
+| `livmach/ctscan.py` | runs the bundled ctsim on an export |
 | `livmach/viewer.py` | the Qt / VTK viewer |
+| `ctsim/` | CT simulator (own [README](ctsim/README.md)): `fastct.py` fast backend, `xcist_sim.py` XCIST backend, HU calibration, DICOM, validation; also ctsim's dental and ICRP 145 phantoms |
 
 **Frame:** millimetres, DICOM LPS (+x patient Left, +y Posterior, +z Superior), z = 0 at the soles.
 Body tissue outside the organs is muscle, with a 10 mm subcutaneous fat layer and 2 mm skin. Bones are a
@@ -131,6 +167,10 @@ cortical shell over spongiosa. Tests: `.venv/bin/python -m pytest tests/`.
 * Z-Anatomy has no ileum, caecum or rectum mesh. The stomach and bowel are solid tissue, with no gas.
 * The body stands in the anatomical position (arms down), so for chest CT the arms reach the edge of a
   typical scan field.
+* The fast CT model is 2D per slice (rebinned parallel beam): no cone-beam artifacts, no scatter, a
+  simpler noise model than XCIST. Bone reads about 50 HU low after water beam-hardening correction, as on
+  a real scanner without bone correction.
+* The ECG is a normal sinus rhythm at a fixed rate. No arrhythmias yet, and no heart-rate variability.
 * Uniform fat layer, no CSF around the brain, no marrow cavity in the long bones.
 * Motion is a smooth global model, not a biomechanical simulation. Picking and the X-ray preview use the
   rest pose without contrast.

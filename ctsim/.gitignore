@@ -1,0 +1,26 @@
+# environments
+.venv/
+__pycache__/
+*.pyc
+
+# large data: downloaded sources, generated phantoms, simulator output
+phantom/downloads/
+phantom/*_baseline/
+phantom/slicer_views/
+output/*
+!output/dental/
+!output/thorax/
+!output/icrp_jaw/
+output/dental/*
+output/thorax/*
+output/icrp_jaw/*
+!output/*/.gitkeep
+
+# XCIST intermediate files if run from repo root
+*.air
+*.offset
+*.scan
+*.prep
+*.raw
+# ICRP mesh parse cache
+*_mesh_cache.npz

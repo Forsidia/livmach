@@ -1,0 +1,12 @@
+{
+  "case_name": "thorax_lung_nodule",
+  "_comment": "Example case. Positions were sampled >= 8 mm inside lung parenchyma of the thorax baseline. Adjust by picking points in Slicer on phantom/slicer_views/thorax_baseline_groundtruth_HU.nrrd (RAS) or a baseline DICOM.",
+  "anomalies": [
+    {"label": "solid_nodule_right_upper", "shape": "sphere",
+     "center_ras_mm": [59.8, 25.0, 34.0], "radius_mm": 5.0,
+     "material": "ICRU_muscle_adult", "density": 1.0, "edge_mm": 0.5},
+    {"label": "ground_glass_left_lower", "shape": "ellipsoid",
+     "center_lps_mm": [70.0, 11.5, -30.0], "radii_mm": [7.0, 5.0, 6.0], "rotate_deg": [0, 0, 30],
+     "material": "ICRU_muscle_adult", "density": 0.45, "edge_mm": 1.5}
+  ]
+}

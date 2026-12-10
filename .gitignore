@@ -5,8 +5,8 @@ __pycache__/
 
 # large / generated data: rebuild with `python -m livmach all`
 # downloaded Z-Anatomy FBX files + Blender extraction
-data/
+/data/
 # built body model (meshes, atlas)
-model/
+/model/
 # phantom exports and ctsim scans
-output/
+/output/

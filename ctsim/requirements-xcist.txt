@@ -1,0 +1,7 @@
+# Optional: the XCIST backend (backend "xcist"). Not needed for the default fast backend.
+# XCIST / CatSim simulation + reconstruction toolkit (GE HealthCare, BSD-3).
+# Pinned to the upstream commit verified on Ubuntu 26.04 / GCC 15 / Python 3.12.
+# (The PyPI sdist gecatsim==1.6.9 failed to build its C library on this machine.)
+# Building needs: gcc, g++, make (apt install build-essential).
+gecatsim @ git+https://github.com/xcist/main.git@4cf3544dc1205564adfbc70f0b23f7b0402788ee
+matplotlib>=3.8      # required by gecatsim

@@ -114,7 +114,7 @@ def build(keys=None, log=print):
     np.savez_compressed(ct_path, **ct)
     np.savez_compressed(view_path, **view)
     meta = {
-        "name": "livmach-body",
+        "name": "livmach",
         "description": "Simplified digital twin of an adult human body: major organs, main circulation, skeleton "
                        "and body envelope, as watertight solids with tissue materials for X-ray / CT simulation.",
         "frame": "mm, DICOM LPS: +x patient Left, +y Posterior, +z Superior; z = 0 at the soles",

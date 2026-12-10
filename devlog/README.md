@@ -1,15 +1,21 @@
 # devlog
 
-Engineering log for livmach-body, one file per working day (`YYYY-MM-DD.md`). Each file starts with the
+Engineering log for LivMach, one file per working day (`YYYY-MM-DD.md`). The 2026-12-01 and 2026-12-06
+entries are ctsim's own log from before it moved into this repo (their issue numbers are ctsim's). Each file starts with the
 status at the end of that day, then the day's log. Older files are kept as written; the newest file has
 the current status.
 
 | Date | Highlights |
 |---|---|
-| [2026-12-10](2026-12-10.md) | Day 1: LivMach revived. Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; ctsim export (19 s GPU / 23 s CPU, identical across backends); Slicer/Weasis ground truth; first ctsim scan (geometry r = 0.978, HU bias open); contrast phases; export independent of ctsim. |
+| [2026-12-10](2026-12-10.md) | Day 1: LivMach revived. Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; phantom export (19 s GPU / 23 s CPU); Slicer/Weasis ground truth; contrast phases; **ctsim merged in with a new fast CT backend** (288-slice chest in 8 s GPU / 90 s CPU, all checks pass); **body monitor + 12-lead ECG DICOM export**; saved-export picker. |
+| [2026-12-06](2026-12-06.md) | (ctsim) Fixed the XCIST y-offset convention; ICRP 145 voxeliser (jaw region, r = 0.990). |
+| [2026-12-01](2026-12-01.md) | (ctsim) XCIST install, thorax and dental baselines, simulation + FDK pipeline, DICOM export, validation. |
 
 ## Open issues
 * **#1** Chest CT: arms-down pose puts the arms at the edge of the 511 mm scan field → truncation ring,
   soft tissue −57 HU, fat −72 HU, air −947 HU, centroid shift 2.7 voxels ([2026-12-10](2026-12-10.md)).
-* **#2** No beam-hardening correction in ctsim (ctsim issue #3) adds to the HU bias of wide bodies.
+* **#2** XCIST backend has no beam-hardening correction (ctsim issue #3). The fast backend applies a water
+  correction (water flat, bone about 50 HU low).
 * **#3** Missing Z-Anatomy structures: ileum, caecum, rectum. Hollow organs are solid (no bowel or stomach gas).
+* **#4** Headless 3D Slicer load test returns no result (ctsim issue #2); `livmach scan` skips it.
+* **#5** Fast backend noise is about 0.6 × XCIST's at matched settings (simpler detector noise model).

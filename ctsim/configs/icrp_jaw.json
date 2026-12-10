@@ -1,0 +1,43 @@
+{
+  "name": "icrp_jaw",
+  "description": "ICRP 145 adult male (MRCP-AM), jaw region: chin to maxilla, same scanner/protocol as the dental config, for comparison with the CBCT-derived dental phantom",
+  "xcist_cfg_files": ["configs/Scanner_dental.cfg", "configs/Protocol_dental.cfg",
+                      "configs/Physics_dental.cfg", "configs/Recon_dental.cfg"],
+  "xcist_overrides": {},
+  "material_search_paths": ["phantom/materials", "phantom/icrp_jaw_baseline/materials"],
+  "baseline": {
+    "builder": "icrp",
+    "json": "phantom/icrp_jaw_baseline/icrp_jaw_baseline.json",
+    "source": "${CTSIM_DATA}/ICRP145_MRCP",
+    "phantom": "AM",
+    "_comment_region": "centre in the ICRP/LPS frame (mm). Teeth centroid is (5, -76, 716); z 650..750 = chin to maxilla. In-plane keeps the full head cross-section.",
+    "center_lps_mm": [0.0, -20.0, 700.0],
+    "z_size_mm": 100.0,
+    "voxel_mm": 0.5,
+    "supersample": 2,
+    "inplane": "body"
+  },
+  "scan": {"z_range_mm": [-48.0, 48.0], "slices_per_segment": 48, "slice_interval_mm": 0.5},
+  "quick": {
+    "scan": {"z_range_mm": [4.0, 28.0]},
+    "xcist_overrides": {"protocol.viewsPerRotation": 492, "protocol.viewCount": 492, "protocol.stopViewId": 491}
+  },
+  "calibration": {"water_diameter_mm": 160.0, "slices": 16},
+  "output_dir": "output/icrp_jaw",
+  "dicom": {
+    "patient_name": "SYNTHETIC^ICRP_AM_JAW", "patient_id": "SYNTH-ICRP-AM-0001",
+    "study_description": "SYNTHETIC CT of ICRP 145 MRCP-AM (XCIST simulation, not clinical)",
+    "series_description": "SYNTH ICRP-AM jaw 0.5mm bone",
+    "body_part": "HEAD", "kvp": 120,
+    "single_collimation_width": 0.5, "total_collimation_width": 32.0, "data_collection_diameter": 229.0,
+    "window": [600, 3000]
+  },
+  "validation": {
+    "hu_classes": {
+      "soft_tissue": [0, 100, 40, 40],
+      "bone":        [300, 1500, 150, 200],
+      "teeth":       [1500, 5000, 300, 400]
+    },
+    "_comment": "class: [GT HU low, GT HU high, |bias| tolerance HU, max local GT range (3x3x3) HU to count as uniform]"
+  }
+}

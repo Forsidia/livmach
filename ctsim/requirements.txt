@@ -1,0 +1,8 @@
+# ctsim with the fast backend (already covered by LivMach's top-level requirements.txt)
+numpy>=2.0
+scipy>=1.13
+pydicom>=3.0
+matplotlib>=3.8      # preview PNGs
+numba>=0.60          # fast backend on the CPU
+# optional GPU (NVIDIA) for the fast backend: uv pip install cupy-cuda12x  (needs only NVRTC, no cuFFT/cuBLAS)
+# optional XCIST backend: see requirements-xcist.txt

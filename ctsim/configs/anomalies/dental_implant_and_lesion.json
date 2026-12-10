@@ -1,0 +1,12 @@
+{
+  "case_name": "dental_implant_and_lesion",
+  "_comment": "Example case. Mandible positions sampled from the dental baseline (bone > 600 HU around z = -55..-62 mm). Verify/adjust on phantom/slicer_views/dental_baseline_groundtruth_HU.nrrd in Slicer before relying on exact placement.",
+  "anomalies": [
+    {"label": "titanium_implant_left_mandible", "shape": "cylinder",
+     "center_lps_mm": [24.0, -33.0, -58.0], "radius_mm": 2.0, "length_mm": 10.0, "axis": "z",
+     "material": "ncat_titanium", "density": 1.0, "edge_mm": 0.25},
+    {"label": "periapical_lucency_right_mandible", "shape": "sphere",
+     "center_lps_mm": [-24.0, -32.0, -60.0], "radius_mm": 3.0,
+     "material": "ICRU_muscle_adult", "density": 1.0, "edge_mm": 0.5}
+  ]
+}
