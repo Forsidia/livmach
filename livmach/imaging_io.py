@@ -94,3 +94,36 @@ def write_dicom_ct(out_dir, hu_zyx, spacing, origin_lps, series_description, pat
         ds.PixelData = stored[k].tobytes()
         ds.save_as(ds.filename, enforce_file_format=True)
     return out_dir
+
+
+def write_slicer_loader(export_dir, scan_dicom_dirs=()):
+    """Write <export_dir>/views/open_in_slicer.py: loads the ground-truth volume, the organ segmentation (3D)
+    and any ctsim scan series. Run with:  Slicer --python-script <file>"""
+    name = os.path.basename(os.path.normpath(export_dir))
+    v = os.path.join(export_dir, "views")
+    lines = [
+        "# Load a livmach-body export into 3D Slicer:  Slicer --python-script open_in_slicer.py",
+        "import glob, os, slicer",
+        f"views = {v!r}",
+        f"gt = slicer.util.loadVolume(os.path.join(views, {name + '_groundtruth_HU.nrrd'!r}))",
+        "gt.GetDisplayNode().SetAutoWindowLevel(False)",
+        "gt.GetDisplayNode().SetWindowLevel(1500, -400)",
+        f"seg = slicer.util.loadSegmentation(os.path.join(views, {name + '_organs.seg.nrrd'!r}))",
+        "seg.CreateClosedSurfaceRepresentation()",
+        "seg.SetReferenceImageGeometryParameterFromVolumeNode(gt)",
+    ]
+    for i, d in enumerate(scan_dicom_dirs):
+        lines += [f"files = sorted(glob.glob(os.path.join({d!r}, '*.dcm')))",
+                  "if files:",
+                  f"    scan = slicer.util.loadVolume(files[0], {{'singleFile': False, 'name': 'ctsim_scan_{i}'}})",
+                  "    scan.GetDisplayNode().SetAutoWindowLevel(False)",
+                  "    scan.GetDisplayNode().SetWindowLevel(1500, -400)"]
+    lines += ["lm = slicer.app.layoutManager()",
+              "lm.setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)",
+              "slicer.util.setSliceViewerLayers(background=gt, fit=True)",
+              "lm.threeDWidget(0).threeDView().resetFocalPoint()",
+              "lm.threeDWidget(0).threeDView().resetCamera()"]
+    path = os.path.join(v, "open_in_slicer.py")
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return path

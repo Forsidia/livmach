@@ -192,6 +192,7 @@ def run(smoke_dir=None):
             # scan box (phantom mode)
             self.box_widget = pl.add_box_widget(self._on_box, bounds=(-150, 150, -120, 120, 1190, 1410),
                                                 rotation_enabled=False, color="#ffd400", outline_translation=True)
+            self.box_widget.SetHandleSize(0.003)              # default handles are large spheres that hide anatomy
             self.box_widget.Off()
 
         def reset_view(self, view="front"):
@@ -515,17 +516,11 @@ def run(smoke_dir=None):
             if not self.last_out:
                 self._log("Export a phantom first.")
                 return
-            name = os.path.basename(self.last_out)
-            v = os.path.join(self.last_out, "views")
-            code = ["import slicer, os, glob",
-                    f"v = slicer.util.loadVolume(r'{v}/{name}_groundtruth_HU.nrrd')",
-                    "v.GetDisplayNode().SetAutoWindowLevel(False); v.GetDisplayNode().SetWindowLevel(1500, -400)",
-                    f"s = slicer.util.loadSegmentation(r'{v}/{name}_organs.seg.nrrd'); s.CreateClosedSurfaceRepresentation()"]
-            for d in self._scan_dicom_dirs():
-                code.append(f"f = sorted(glob.glob(r'{d}/*.dcm'));  f and slicer.util.loadVolume(f[0], {{'singleFile': False}})")
-            code.append("slicer.app.layoutManager().setLayout(slicer.vtkMRMLLayoutNode.SlicerLayoutFourUpView)")
-            QtCore.QProcess.startDetached(SLICER, ["--python-code", "\n".join(code)])
-            self._log(f"[slicer] opening {v}")
+            from .imaging_io import write_slicer_loader
+            # Slicer cannot parse multi-line --python-code: hand it a script file instead
+            script = write_slicer_loader(self.last_out, self._scan_dicom_dirs())
+            QtCore.QProcess.startDetached(SLICER, ["--python-script", script])
+            self._log(f"[slicer] {SLICER} --python-script {script}")
 
         def _open_weasis(self):
             if not self.last_out:

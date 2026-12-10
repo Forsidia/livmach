@@ -102,7 +102,7 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
     js = ph.save_xcist(ph_dir, f"livmach_{name}")
 
     if views:      # ground truth for 3D Slicer (NRRD + segmentation) and Weasis (DICOM)
-        from .imaging_io import write_dicom_ct, write_nrrd, write_seg_nrrd
+        from .imaging_io import write_dicom_ct, write_nrrd, write_seg_nrrd, write_slicer_loader
         vdir = os.path.join(out_dir, "views")
         os.makedirs(vdir, exist_ok=True)
         gt_hu += (1.0 - filled) * -1000.0
@@ -115,7 +115,9 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
         write_seg_nrrd(os.path.join(vdir, f"{name}_organs.seg.nrrd"), org, voxel_mm, o_vox, segs)
         write_dicom_ct(os.path.join(vdir, "DICOM_groundtruth"), hu16, voxel_mm, o_vox,
                        f"livmach {name} GROUND TRUTH {voxel_mm:g}mm", window=(-600, 1500))
-        log(f"[export] views   {vdir}  (Slicer: drag the .nrrd files in; Weasis: open DICOM_groundtruth/)")
+        loader = write_slicer_loader(out_dir)
+        log(f"[export] views   {vdir}\n[export]   Slicer: Slicer --python-script {loader}\n"
+            f"[export]   Weasis: open {os.path.join(vdir, 'DICOM_groundtruth')}")
 
     fov = float(fov_mm) if fov_mm else float(np.clip(2 * max(hx, hy), 200.0, 500.0))
     half = scan_len / 2
