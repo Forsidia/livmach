@@ -18,4 +18,6 @@ the current status.
   correction (water flat, bone about 50 HU low).
 * **#3** Missing Z-Anatomy structures: ileum, caecum, rectum. Hollow organs are solid (no bowel or stomach gas).
 * **#4** Headless 3D Slicer load test returns no result (ctsim issue #2); `livmach scan` skips it.
+* **#6** **Next session:** lower-abdomen / pelvis CT output not right (lateral streaks, no bowel gas,
+  bone beam hardening, constant mA). Plan in [2026-12-10](2026-12-10.md) §12.
 * **#5** Fast backend noise is about 0.6 × XCIST's at matched settings (simpler detector noise model).
