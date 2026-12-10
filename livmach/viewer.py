@@ -54,8 +54,9 @@ def save_xray(path, view="AP"):
 
 
 # ---------------------------------------------------------------------------- viewer
-def run(smoke_dir=None):
-    """smoke_dir: test mode, saves a screenshot per mode there and quits (no interaction)."""
+def run(smoke_dir=None, on_start=None):
+    """smoke_dir: test mode, saves a screenshot per mode there and quits (no interaction).
+    on_start: optional callable(window, app), run once the window is up (scripted use, e.g. tools/make_readme_gif.py)."""
     import pyvista as pv
     import vtk
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -676,6 +677,8 @@ def run(smoke_dir=None):
     win = Window()
     win.resize(1600, 1000)
     win.show()
+    if on_start:
+        QtCore.QTimer.singleShot(1500, lambda: on_start(win, app))
     if smoke_dir:
         os.makedirs(smoke_dir, exist_ok=True)
 

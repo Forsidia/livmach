@@ -12,7 +12,7 @@ the main circulation, the skeleton and the body envelope. It brings that body to
 heartbeat and an ECG, turns any region of it into a **phantom**, and scans that phantom with a built-in
 **CT simulator** (seconds on a GPU) or with XCIST.
 
-![LivMach viewer in phantom mode](docs/images/viewer_phantom_mode.png)
+![LivMach: the body breathes and beats in 3D while the body monitor shows ECG, pleth and respiration in sync](docs/images/livmach_demo.gif)
 
 > ⚠️ Synthetic anatomy for simulation and research. Not for diagnostic use. Every exported file is
 > marked `SYNTHETIC`.
@@ -95,6 +95,8 @@ Waveform Storage for longer recordings (int16, 2.5 µV/LSB, 250–1000 Hz). Weas
 
 ## The viewer
 
+![LivMach viewer in phantom mode](docs/images/viewer_phantom_mode.png)
+
 * **Systems and organs:** show or hide anything, set opacity per system, click a structure to see its name,
   tissue, density, CT number and volume.
 * **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale. Motion is applied
@@ -161,6 +163,7 @@ Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids �
 | `livmach/ecg.py`, `livmach/monitor.py` | heart-vector ECG model, DICOM ECG writer, body monitor window |
 | `livmach/ctscan.py` | runs the bundled ctsim on an export |
 | `livmach/viewer.py` | the Qt / VTK viewer |
+| `tools/make_readme_gif.py` | records the README animation from the live viewer (clock stepped per frame) |
 | `ctsim/` | CT simulator (own [README](ctsim/README.md)): `fastct.py` fast backend, `xcist_sim.py` XCIST backend, HU calibration, DICOM, validation; also ctsim's dental and ICRP 145 phantoms |
 
 **Frame:** millimetres, DICOM LPS (+x patient Left, +y Posterior, +z Superior), z = 0 at the soles.
