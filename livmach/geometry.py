@@ -173,7 +173,6 @@ def winding_raster(verts, faces, origin, h, shape, max_pairs=20_000_000):
     s = 0
     while s < len(T):
         # batch triangles with similar candidate-column counts
-        kx, ky = int(span[s, 0]), int(span[s, 1])
         e = int(np.searchsorted(cnt, cnt[s] * 2, side="right"))
         e = max(e, s + 1)
         batch = slice(s, e)

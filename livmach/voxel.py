@@ -42,9 +42,11 @@ class Model:
         return lo, hi
 
 
-def rasterize(model, origin, h, shape, log=print, meshes=None):
+def rasterize(model, origin, h, shape, log=print, meshes=None, tissue_for=None):
     """(tissue_labels uint8, organ_ids uint8) on the grid origin + i*h (centres), shape (nz, ny, nx).
-    meshes: optional {key_v, key_f} override of the CT meshes (e.g. deformed to a breathing / cardiac phase)."""
+    meshes: optional {key_v, key_f} override of the CT meshes (e.g. deformed to a breathing / cardiac phase).
+    tissue_for: optional {organ key: tissue name} override (e.g. contrast-enhanced blood, livmach.contrast)."""
+    tissue_for = tissue_for or {}
     t0 = time.time()
     origin = np.asarray(origin, np.float64)
     nz, ny, nx = shape
@@ -79,7 +81,7 @@ def rasterize(model, origin, h, shape, log=print, meshes=None):
             L[inside] = tissues.LABEL["spongiosa"]
             L[inside & (d <= o["shell_mm"])] = tissues.LABEL["cortical_bone"]
         else:
-            L[inside] = tissues.LABEL[o["tissue"]]
+            L[inside] = tissues.LABEL[tissue_for.get(o["key"], o["tissue"])]
         oid[sl][inside] = model.organ_index(o["key"])
     if log:
         log(f"[voxel] {nx}x{ny}x{nz} @ {h} mm in {time.time() - t0:.1f} s ({raster.backend()})")

@@ -2,7 +2,10 @@
 
     python -m livmach export-ctsim --name chest --around lung_left,lung_right
     python -m livmach export-ctsim --name head --center 0 20 1650 --z-size 100 --voxel 0.5
+    python -m livmach export-ctsim --name chest_cta --around heart --contrast arterial
     cd ~/programming/ctsim && .venv/bin/python generate_icrp_ct.py --config <out>/ctsim_config.json [--quick]
+
+ctsim is not needed for the export itself (livmach.xcist_io writes the XCIST files); only for scanning.
 
 Like ctsim's ICRP builder, only the region's z-slab is voxelised, but in-plane the phantom keeps the whole
 body cross-section (X-rays cross all of it). The region centre becomes the scanner isocentre.
@@ -11,23 +14,15 @@ with partial-volume fraction maps from `supersample`^3 sub-voxels.
 """
 import json
 import os
-import sys
 import time
 
 import numpy as np
 
-from . import CTSIM_ROOT, ROOT, raster, tissues
+from . import CTSIM_ROOT, ROOT, contrast as C, raster, tissues
 from .voxel import Model, rasterize
+from .xcist_io import XcistPhantom
 
 SEGMENT_MM = 32.0        # thorax protocol: 32 slices x 1 mm per axial segment
-
-
-def _ctsim_phantom_module():
-    if not os.path.isdir(os.path.join(CTSIM_ROOT, "ctsim")):
-        raise FileNotFoundError(f"ctsim not found at {CTSIM_ROOT} (set CTSIM_ROOT)")
-    sys.path.insert(0, CTSIM_ROOT)
-    from ctsim import phantom   # noqa: E402  (ctsim's own XCIST phantom writer: one format, one implementation)
-    return phantom
 
 
 def write_material(path, name, tissue):
@@ -50,12 +45,17 @@ def region_around(model, keys, margin_mm=15.0):
 
 
 def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, model=None, margin_mm=4.0,
-           fov_mm=None, meshes=None, views=True, extra_provenance=None, log=print):
+           fov_mm=None, meshes=None, views=True, extra_provenance=None, contrast="none", contrast_dose=1.0,
+           log=print):
     """fov_mm: reconstruction FOV (default: the whole body cross-section, 200..500 mm).
-    meshes: deformed CT meshes (motion phase); views: also write Slicer NRRD + DICOM ground truth."""
+    meshes: deformed CT meshes (motion phase); views: also write Slicer NRRD + DICOM ground truth.
+    contrast: none | arterial | portal_venous (livmach.contrast), contrast_dose scales the iodine amounts."""
     t0 = time.time()
     model = model or Model()
-    phantom = _ctsim_phantom_module()
+    overrides = C.tissue_overrides(model.meta["organs"], contrast, contrast_dose)
+    if overrides:
+        log(f"[export] contrast: {C.LABELS[contrast]}, dose x{contrast_dose:g}: "
+            + ", ".join(f"{k} {tissues.hu(t):+d} HU" for k, t in overrides.items()))
     out_dir = os.path.abspath(out_dir or os.path.join(ROOT, "output", "ctsim", name))
     ph_dir = os.path.join(out_dir, "phantom")
     os.makedirs(os.path.join(ph_dir, "materials"), exist_ok=True)
@@ -75,10 +75,11 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
     origin = np.array([cx - nx * voxel_mm / 2 + h / 2, cy - ny * voxel_mm / 2 + h / 2, cz - nz * voxel_mm / 2 + h / 2])
     log(f"[export] {name}: centre ({cx:.0f}, {cy:.0f}, {cz:.0f}) mm, grid {nx}x{ny}x{nz} @ {voxel_mm} mm "
         f"({nx * voxel_mm:.0f} x {ny * voxel_mm:.0f} x {nz * voxel_mm:.0f} mm), supersample {ss}")
-    lab, oid = rasterize(model, origin, h, (nz * ss, ny * ss, nx * ss), log=log, meshes=meshes)
+    lab, oid = rasterize(model, origin, h, (nz * ss, ny * ss, nx * ss), log=log, meshes=meshes,
+                         tissue_for=overrides)
 
-    ph = phantom.VoxelPhantom((nz, ny, nx), (voxel_mm,) * 3,
-                              description=f"livmach-body region '{name}' (Z-Anatomy derived digital twin)")
+    ph = XcistPhantom((nz, ny, nx), (voxel_mm,) * 3,
+                      description=f"livmach-body region '{name}' (Z-Anatomy derived digital twin)")
     present = [int(i) for i in np.unique(lab) if i]
     mats = {}
     gt_hu = np.zeros((nz, ny, nx), np.float32)
@@ -90,7 +91,7 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
         frac = fracs.pop(i)
         gt_hu += frac * tissues.hu(t)
         filled += frac
-        if ph.add_map(mname, frac, crop=True) is not None:
+        if ph.add_map(mname, frac) is not None:
             write_material(os.path.join(ph_dir, "materials", mname), mname, t)
             mats[mname] = round(float(frac.sum()) * voxel_mm ** 3 / 1000, 1)
             log(f"[export]   {mname:28s} {mats[mname]:9.1f} cm^3")
@@ -98,8 +99,11 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
                      "model_built": model.meta.get("built"), "region_center_lps_mm": [cx, cy, cz],
                      "z_size_mm": z_size_mm, "voxel_mm": voxel_mm, "supersample": ss,
                      "grid_center_lps_mm": [cx, cy, cz], "materials_cm3": mats,
-                     "frame_note": "model frame: z = 0 at the soles (not ICRP)", **(extra_provenance or {})}
-    js = ph.save_xcist(ph_dir, f"livmach_{name}")
+                     "frame_note": "model frame: z = 0 at the soles (not ICRP)",
+                     "contrast": {"phase": contrast, "dose": contrast_dose,
+                                  "iodine_mg_per_ml": {k: C.PHASES[contrast][k] * contrast_dose for k in overrides}},
+                     **(extra_provenance or {})}
+    js = ph.save(ph_dir, f"livmach_{name}")
 
     if views:      # ground truth for 3D Slicer (NRRD + segmentation) and Weasis (DICOM)
         from .imaging_io import write_dicom_ct, write_nrrd, write_seg_nrrd, write_slicer_loader
@@ -149,6 +153,7 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
     cfg_path = os.path.join(out_dir, "ctsim_config.json")
     with open(cfg_path, "w") as f:
         json.dump(cfg, f, indent=2)
-    log(f"[export] phantom {js}\n[export] config  {cfg_path}  ({time.time() - t0:.0f} s)\n"
-        f"[export] scan:   cd {CTSIM_ROOT} && .venv/bin/python generate_icrp_ct.py --config {cfg_path} --quick")
+    log(f"[export] phantom {js}\n[export] config  {cfg_path}  ({time.time() - t0:.0f} s)")
+    if os.path.isdir(os.path.join(CTSIM_ROOT, "ctsim")):
+        log(f"[export] scan:   cd {CTSIM_ROOT} && .venv/bin/python generate_icrp_ct.py --config {cfg_path} --quick")
     return cfg_path

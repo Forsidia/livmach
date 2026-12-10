@@ -15,8 +15,9 @@ import time
 
 import numpy as np
 
-from . import CTSIM_ROOT, MODEL_DIR, ROOT, tissues
+from . import CTSIM_ROOT, MODEL_DIR, tissues
 from .catalog import SYSTEMS
+from .contrast import LABELS as CONTRAST_LABELS
 from .motion import Motion, cardiac_phase, pulse_phase, respiratory_phase
 
 SLICER = os.environ.get("LIVMACH_SLICER", os.path.expanduser("~/Slicer/Slicer"))
@@ -372,11 +373,30 @@ def run(smoke_dir=None):
             self.c_phase.valueChanged.connect(self._phantom_phase)
             f.addRow("Breathing (exhale→inhale)", self.r_phase)
             f.addRow("Heart (diastole→systole)", self.c_phase)
+            self.contrast = QtWidgets.QComboBox()
+            for key, label in CONTRAST_LABELS.items():
+                self.contrast.addItem(label, key)
+            self.contrast.setToolTip("Iodinated contrast: makes blood (heart, vessels) and enhancing organs visible "
+                                     "on CT, as in a contrast-enhanced scan")
+            f.addRow("Contrast", self.contrast)
+            self.dose = QtWidgets.QSpinBox()
+            self.dose.setRange(10, 300)
+            self.dose.setValue(100)
+            self.dose.setSuffix(" % dose")
+            self.contrast.currentIndexChanged.connect(lambda _i: self.dose.setEnabled(self.contrast.currentData() != "none"))
+            self.dose.setEnabled(False)
+            f.addRow("Contrast dose", self.dose)
             self.name = QtWidgets.QLineEdit("chest")
             f.addRow("Export name", self.name)
             self.scan_mode = QtWidgets.QComboBox()
             self.scan_mode.addItems(["Export only", "Export + ctsim quick scan (1 segment)", "Export + ctsim full scan"])
-            f.addRow("ctsim", self.scan_mode)
+            # scan simulation is parked until a faster CT / X-ray simulator is connected: keep the options, greyed out
+            for i in (1, 2):
+                item = self.scan_mode.model().item(i)
+                item.setEnabled(False)
+                item.setToolTip("Disabled for now: CT/X-ray scan simulation will be connected here")
+            self.scan_mode.setToolTip("Scan simulation (ctsim) is disabled for now; the export works without it")
+            f.addRow("Scan simulation", self.scan_mode)
             self.scan_info = QtWidgets.QLabel()
             self.scan_info.setWordWrap(True)
             f.addRow(self.scan_info)
@@ -475,7 +495,8 @@ def run(smoke_dir=None):
                       z_size_mm=b[5] - b[4], voxel_mm=float(self.voxel.currentText()), supersample=self.ss.value(),
                       fov_mm=float(np.clip(max(b[1] - b[0], b[3] - b[2]), 200, 500)),
                       model=self.model, motion=self.motion,
-                      phases=(self.r_phase.value() / 100, self.c_phase.value() / 100))
+                      phases=(self.r_phase.value() / 100, self.c_phase.value() / 100),
+                      contrast=self.contrast.currentData(), contrast_dose=self.dose.value() / 100)
             self.export_btn.setEnabled(False)
             self.worker = ExportWorker(kw)
             self.worker.line.connect(self._log)

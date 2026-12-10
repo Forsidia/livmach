@@ -6,7 +6,7 @@ the current status.
 
 | Date | Highlights |
 |---|---|
-| [2026-12-10](2026-12-10.md) | Day 1: Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; ctsim export (19 s GPU / 23 s CPU, identical across backends); Slicer/Weasis ground truth; first ctsim scan (geometry r = 0.978, HU bias open). |
+| [2026-12-10](2026-12-10.md) | Day 1: LivMach revived. Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; ctsim export (19 s GPU / 23 s CPU, identical across backends); Slicer/Weasis ground truth; first ctsim scan (geometry r = 0.978, HU bias open); contrast phases; export independent of ctsim. |
 
 ## Open issues
 * **#1** Chest CT: arms-down pose puts the arms at the edge of the 511 mm scan field → truncation ring,

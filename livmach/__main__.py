@@ -6,7 +6,7 @@
     python -m livmach all                   fetch + extract + build
     python -m livmach view                  interactive 3D viewer with X-ray preview
     python -m livmach xray [--view LAT]     save an X-ray preview PNG
-    python -m livmach export-ctsim --name chest --around lung_left,lung_right
+    python -m livmach export-ctsim --name chest --around lung_left,lung_right [--contrast arterial]
     python -m livmach info                  organs, volumes, triangle counts
 """
 import argparse
@@ -35,6 +35,9 @@ def main(argv=None):
     p.add_argument("--voxel", type=float, default=1.0, help="voxel size, mm (default 1.0)")
     p.add_argument("--supersample", type=int, default=2)
     p.add_argument("--out", default=None, help="output folder (default output/ctsim/<name>)")
+    p.add_argument("--contrast", default="none", choices=["none", "arterial", "portal_venous"],
+                   help="iodinated contrast phase (default none)")
+    p.add_argument("--contrast-dose", type=float, default=1.0, help="scale of the contrast iodine amounts (default 1)")
     a = ap.parse_args(argv)
 
     keys = set(a.organs.split(",")) if getattr(a, "organs", None) else None
@@ -76,7 +79,8 @@ def main(argv=None):
             if not a.z_size:
                 ap.error("--center needs --z-size")
             center, zs = a.center, a.z_size
-        export(a.name, center, zs, voxel_mm=a.voxel, supersample=a.supersample, out_dir=a.out, model=m)
+        export(a.name, center, zs, voxel_mm=a.voxel, supersample=a.supersample, out_dir=a.out, model=m,
+               contrast=a.contrast, contrast_dose=a.contrast_dose)
     return 0
 
 

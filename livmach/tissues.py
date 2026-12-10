@@ -65,3 +65,26 @@ def mu_lut():
     for n, i in LABEL.items():
         lut[i] = MU_WATER_PER_MM * max(0.0, 1.0 + hu(n) / 1000.0)
     return lut
+
+
+HU_PER_MG_IODINE = 26.0      # CT number increase per mg I / ml at 120 kVp (nominal, for ground truth only)
+
+
+def with_iodine(base, mg_per_ml):
+    """Register (once) and return the name of `base` tissue enhanced with mg_per_ml of iodine.
+    Mass fraction of iodine = (mg/ml / 1000) / density; the rest of the composition is scaled down."""
+    mg = round(float(mg_per_ml), 1)
+    name = f"{base}_I{mg:g}".replace(".", "p")
+    if name not in TISSUES:
+        rho0, hu0, comp0 = TISSUES[base]
+        rho = rho0 + mg / 1000.0
+        w_i = (mg / 1000.0) / rho
+        tot = sum(comp0.values())
+        comp = {z: f / tot * 100.0 * (1 - w_i) for z, f in comp0.items()}
+        comp[53] = comp.get(53, 0.0) + 100.0 * w_i
+        TISSUES[name] = (round(rho, 5), int(round(hu0 + HU_PER_MG_IODINE * mg)), comp)
+        NAMES.append(name)
+        LABEL[name] = len(NAMES)
+        if len(NAMES) > 255:
+            raise ValueError("too many tissue materials for uint8 labels")
+    return name

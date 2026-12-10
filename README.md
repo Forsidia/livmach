@@ -1,124 +1,145 @@
-# livmach-body: a simplified, scannable digital twin of the human body
+# LivMach
 
-`livmach-body` builds a lightweight model of an adult human body from the open
-[Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas. It contains the major organs, the main
-circulation, the skeleton and the body envelope, each one a **watertight solid with a tissue
-material** (density and ICRU 46 composition). The model can be:
+**A living digital twin of the human body: simulated, scannable, open.**
 
-* **viewed in real time** in the built-in viewer, with **breathing and heartbeat** (simulation mode);
-* **voxelised for any region** you pick in the viewer (phantom mode) and exported as an XCIST phantom
-  plus a config for [ctsim](https://github.com/Forsidia/ctsim), which simulates X-ray CT acquisitions;
-* opened as ground truth in **3D Slicer** (NRRD + named segmentation) or **Weasis** (DICOM).
+LivMach builds a simplified but anatomically faithful model of an adult human body, with major organs,
+the main circulation, the skeleton and the body envelope. It brings that body to life with breathing and
+a heartbeat, and turns any region of it into a **phantom** that X-ray and CT simulators can scan.
 
-> ⚠️ Synthetic anatomy for simulation and research. Not for diagnostic use. Exports are labelled
-> `SYNTHETIC` in every file.
+![LivMach viewer in phantom mode](docs/images/viewer_phantom_mode.png)
 
-## Install (Ubuntu, Python 3.12)
+> ⚠️ Synthetic anatomy for simulation and research. Not for diagnostic use. Every exported file is
+> marked `SYNTHETIC`.
+
+## Back after ten years
+
+LivMach started in 2016 as [kernelshreyak/livmach](https://github.com/kernelshreyak/livmach), a C++
+framework for simulating organisms from the bottom up: cells driven by a digital DNA, tissues responding
+to stimuli, first organ systems such as the brain and the lungs, and a small breathing simulation.
+
+This is LivMach brought back to life with a different and more ambitious goal: to simulate the human
+body at the **macroscopic** scale, as a digital twin you can watch breathe and beat, and as a source of
+**realistic computational phantoms** for imaging research. The old project grew a body out of cells.
+The new one starts from a whole body and works inward.
+
+## What it does
+
+| | |
+|---|---|
+| **Digital twin** | 40 structures from the open [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas, each a watertight solid with a tissue material (density and ICRU 46 elemental composition) |
+| **Simulation mode** | real-time 3D viewer with breathing (diaphragm, chest wall, abdominal organs) and heartbeat (cardiac contraction, arterial pulse), animated on the GPU |
+| **Phantom mode** | drag a box over any region, choose voxel size, breathing and cardiac phase and **iodinated contrast** (arterial / portal venous), and export |
+| **Phantom export** | XCIST voxel phantom ([ctsim](https://github.com/Forsidia/ctsim)-compatible), ground-truth CT volume and organ segmentation for **3D Slicer**, DICOM for **Weasis** or any DICOM viewer |
+| **X-ray preview** | instant AP / lateral radiograph of the body or the chosen region |
+| **Fast** | the full model rebuilds from the source atlas in ~1 min; a 1 mm chest phantom (385 M sub-voxels) exports in ~20 s on an NVIDIA GPU, ~23 s on the CPU alone |
+
+<p>
+<img src="docs/images/xray_preview.png" height="360" alt="X-ray preview">
+<img src="docs/images/contrast_arterial.png" height="180" alt="Arterial-phase ground truth">
+</p>
+
+## Quick start (Ubuntu, Python 3.12)
 
 ```bash
-cd ~/programming/livmach-body
+git clone git@github.com:Forsidia/livmach-body.git && cd livmach-body
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r requirements.txt
-uv pip install --python .venv/bin/python cupy-cuda12x      # optional: NVIDIA GPU acceleration of exports
+uv pip install --python .venv/bin/python cupy-cuda12x      # optional: NVIDIA GPU acceleration
+
+.venv/bin/python -m livmach all     # download Z-Anatomy (SHA-256 checked), extract with Blender, build: ~1 min
+.venv/bin/python -m livmach view    # the viewer
 ```
 
-Blender (headless, used once to read the FBX files) is expected at `~/blender/blender`
-(override: `LIVMACH_BLENDER`). ctsim is expected at `~/programming/ctsim` (`CTSIM_ROOT`), 3D Slicer at
-`~/Slicer/Slicer` (`LIVMACH_SLICER`) and Weasis at `/opt/weasis/bin/Weasis` (`LIVMACH_WEASIS`).
+You also need [Blender](https://www.blender.org/) for the one-time extraction (expected at `~/blender/blender`,
+or set `LIVMACH_BLENDER`). [3D Slicer](https://www.slicer.org/) (`~/Slicer/Slicer`, `LIVMACH_SLICER`) and
+[Weasis](https://weasis.org/) (`/opt/weasis/bin/Weasis`, `LIVMACH_WEASIS`) are optional and are only used to open
+exports.
 
-## Use
+### Command line
 
 ```bash
-.venv/bin/python -m livmach all          # download Z-Anatomy (SHA-256 checked) + extract + build: ~1 min
-.venv/bin/python -m livmach view         # the viewer
-.venv/bin/python -m livmach info         # organs, tissues, volumes, triangle counts
-.venv/bin/python -m livmach xray --view AP
-.venv/bin/python -m livmach export-ctsim --name chest --around lung_left,lung_right
-.venv/bin/python -m livmach export-ctsim --name head --center 0 0 1650 --z-size 128 --voxel 0.5
+python -m livmach info                         # organs, tissues, volumes, triangle counts
+python -m livmach xray --view AP               # X-ray preview PNG
+python -m livmach export-ctsim --name chest --around lung_left,lung_right
+python -m livmach export-ctsim --name heart_cta --around heart --contrast arterial
+python -m livmach export-ctsim --name head --center 0 0 1650 --z-size 128 --voxel 0.5
 ```
 
-### Viewer
+Each export goes to `output/ctsim/<name>/`:
 
-* **Systems and organs**: show/hide any structure, opacity per system, click a structure to identify it
-  (name, tissue, density, nominal HU, volume). Front/back/left/right views.
-* **Simulation** tab: breathing and heartbeat with respiratory rate, heart rate, breathing depth and
-  time scale. Motion runs in a vertex shader (see *Motion*), so the CPU does no per-frame vertex work.
-* **Phantom** tab: a yellow box selects the scan region (drag it or type centre/size; presets for chest,
-  heart, upper abdomen, kidneys, pelvis, head, neck). Scan settings: voxel size, supersampling, and the
-  breathing and cardiac phases to freeze. *Export phantom* writes the ctsim phantom + config and the
-  Slicer/Weasis ground truth. Optionally it also runs a ctsim quick or full scan. *X-ray AP/LAT* shows a
-  quick radiograph of the box. *Open in Slicer / Weasis* loads the export (and any ctsim scan).
+| path | content |
+|---|---|
+| `phantom/` | XCIST voxel phantom: one partial-volume map + material file per tissue |
+| `views/<name>_groundtruth_HU.nrrd` | ground-truth CT numbers (3D Slicer) |
+| `views/<name>_organs.seg.nrrd` | named, coloured organ segmentation (3D Slicer) |
+| `views/DICOM_groundtruth/` | ground truth as a CT DICOM series (Weasis, any viewer) |
+| `views/open_in_slicer.py` | `Slicer --python-script …` loads it all: translucent skin, organs in 3D, slice planes |
+| `ctsim_config.json` | ready-made ctsim configuration for scanning the phantom |
 
-### Do I need the ctsim scan?
+## The viewer
 
-No, not to look at anatomy. The exported ground truth is the phantom itself: every tissue has its
-nominal CT number and edges are perfectly sharp. ctsim simulates what a CT scanner would *measure* from
-that body (X-ray spectrum, noise, detector and focal-spot blur, beam hardening, partial volume,
-reconstruction artifacts). Use it when images must look like real acquisitions, for example to train or
-test algorithms. It is CPU-heavy: a quick one-segment chest scan takes about 6 min on 16 cores.
+* **Systems and organs:** show or hide anything, set opacity per system, click a structure to see its name,
+  tissue, density, CT number and volume.
+* **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale. Motion is applied
+  in a vertex shader, so the GPU moves the vertices and each frame only updates three numbers per organ.
+* **Phantom:** the yellow box is the scan region (drag it, type centre and size, or pick a preset). Settings
+  are voxel size, supersampling, breathing and cardiac phase, and contrast phase and dose. *Export*,
+  *X-ray AP/LAT*, *Open in Slicer*, *Open in Weasis*.
+* **Scan simulation** (greyed out for now): the hook for running a CT / X-ray simulator directly after
+  export. ctsim works today from the command line. A faster simulator will be connected here.
 
-## How it works
+### Ground truth or simulated scan?
 
-| Step | Code | What happens |
-|---|---|---|
-| fetch | `livmach/fetch.py` | Z-Anatomy FBX system models from GitHub, SHA-256 verified |
-| extract | `livmach/extract.py`, `tools/blender_extract.py` | Blender (headless) selects each organ's objects (`livmach/catalog.py`) and writes their triangles in mm |
-| build | `livmach/build.py`, `livmach/geometry.py` | caps open vessel ends and holes; fills each object (or the union of a multi-part organ) as a voxel solid; marching cubes gives a smooth, closed, outward-oriented surface; quadric decimation gives a CT mesh (must stay watertight) and a lighter view mesh |
-| atlas | `livmach/voxel.py` | whole-body 2 mm tissue/organ label volume, used for the X-ray preview |
-| export | `livmach/export_ctsim.py`, `livmach/raster.py` | exact winding-number rasterisation of the CT meshes on any grid; partial-volume fractions; XCIST material maps written by ctsim's own `VoxelPhantom` |
+The export is the **ground truth**: every tissue has its exact nominal CT number and edges are perfectly
+sharp. A scan simulation (for example ctsim/XCIST) shows what a scanner would *measure*: noise, blur, beam
+hardening, partial volume and reconstruction artifacts. Use the ground truth to see the anatomy. Use a
+simulated scan when images must behave like real acquisitions.
 
-**Frame**: millimetres, DICOM LPS (+x patient Left, +y Posterior, +z Superior), z = 0 at the soles.
+### Why the heart is invisible without contrast
 
-**Model** (`model/`, about 65 MB): `body_model.json` (organs, tissues, provenance), `meshes_ct.npz`
-(5.8 M triangles), `meshes_view.npz` (0.96 M triangles), `atlas_2mm.npz`.
+Blood, heart muscle, skeletal muscle and liver all sit at about 40–60 HU, so non-contrast CT cannot
+separate them, in reality as in LivMach. Choose a **contrast phase**: iodine is added to the blood (and to
+enhancing organs), and the heart and vessels light up as in a contrast-enhanced scan. In the arterial
+phase the aorta is about 360 HU, the heart about 280 HU and the venae cavae about 110 HU.
 
-**Structures (40)**: body envelope; skull, spine, ribs and sternum, costal cartilage, shoulder girdle,
-arm, pelvis and leg bones; brain, spinal cord; both lungs, trachea and bronchi; heart, coronary arteries,
-aorta, pulmonary arteries and veins, neck, arm, visceral, renal and leg arteries and veins, venae cavae,
-portal system; liver, gallbladder, oesophagus, stomach, small and large intestine, pancreas, spleen;
-kidneys, ureters, bladder, adrenals, thyroid. `python -m livmach info` lists volumes.
+## How it is built
 
-**Tissues**: 19 materials (`livmach/tissues.py`). Inside the body envelope, tissue not covered by an
-organ is muscle, with a 10 mm subcutaneous fat layer and 2 mm skin. Bones get a cortical shell
-(1–3 mm, by bone) over spongiosa.
+```
+Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids ──► LivMach model (meshes + tissues)
+                                                                     │
+                          viewer (GPU motion) ◄──────────────────────┤
+                                                                     ▼
+                       region + phase + contrast ──► exact voxelisation ──► XCIST phantom, NRRD, DICOM
+```
 
-**Motion** (`livmach/motion.py`): breathing and heartbeat are displacement fields evaluated on the rest
-pose. The diaphragm descends 15 mm: lungs stretch, abdominal organs are pushed down, fading to zero at
-the pelvis. The chest wall moves 6 mm forward and 3 mm out, the ribs rise and the belly moves forward.
-The heart contracts 10 % toward its centre and arteries widen with the pulse. The viewer feeds the fields
-to the GPU as vertex attributes. The export applies the same fields to the CT meshes for the chosen
-phase, so a frozen phase scans exactly as it is shown.
+| module | role |
+|---|---|
+| `livmach/catalog.py` | which Z-Anatomy objects form each organ, its tissue, colour and build parameters |
+| `livmach/tissues.py`, `livmach/contrast.py` | 19 ICRU 46 tissues, iodine-enhanced variants, contrast phases |
+| `livmach/build.py`, `livmach/geometry.py` | cap holes, fill solids, marching cubes, decimation |
+| `livmach/motion.py` | breathing and heartbeat displacement fields and waveforms |
+| `livmach/raster.py`, `livmach/voxel.py` | winding-number rasterisation (CUDA / Numba / NumPy, identical results), tissue layers |
+| `livmach/export_ctsim.py`, `livmach/xcist_io.py`, `livmach/imaging_io.py` | phantom, NRRD, segmentation and DICOM writers |
+| `livmach/viewer.py` | the Qt / VTK viewer |
 
-**Speed** (16-core CPU, RTX 3060), chest export at 1 mm (0.5 mm sub-voxels, 385 M samples):
+**Frame:** millimetres, DICOM LPS (+x patient Left, +y Posterior, +z Superior), z = 0 at the soles.
+Body tissue outside the organs is muscle, with a 10 mm subcutaneous fat layer and 2 mm skin. Bones are a
+cortical shell over spongiosa. Tests: `.venv/bin/python -m pytest tests/`.
 
-| backend (`LIVMACH_BACKEND`) | rasterise | whole export |
-|---|---|---|
-| `cuda` (CuPy kernel) | 11 s | 19 s |
-| `numba` (parallel CPU) | 14 s | 23 s |
-| `numpy` (reference) | 77 s | 132 s |
+## Limitations
 
-All three give identical voxels. The distance transforms (fat layer, bone shells) always use the
-multithreaded CPU `edt` package: CuPy's GPU version pads to a cube of the largest side, which costs
-~10 GB for a 1000 × 600 slab. GPU memory is released after every call. The viewer renders ~1 M
-triangles at the display refresh rate.
-
-## Known limitations
-
-* Z-Anatomy has no ileum, caecum or rectum mesh. Hollow organs (stomach, bowel) are solid soft tissue,
-  with no gas.
-* The body is in the anatomical position (arms down). For chest CT the arms are inside the 500 mm scan
-  field, which causes truncation artifacts. See the devlog.
-* The subcutaneous fat thickness is uniform. There is no CSF space around the brain, and no marrow
-  cavity in the long bones.
+* Z-Anatomy has no ileum, caecum or rectum mesh. The stomach and bowel are solid tissue, with no gas.
+* The body stands in the anatomical position (arms down), so for chest CT the arms reach the edge of a
+  typical scan field.
+* Uniform fat layer, no CSF around the brain, no marrow cavity in the long bones.
 * Motion is a smooth global model, not a biomechanical simulation. Picking and the X-ray preview use the
-  rest pose.
+  rest pose without contrast.
+
+Progress and open issues: [devlog/](devlog/README.md).
 
 ## Attribution and licence
 
-The anatomy is derived from **Z-Anatomy – The open source atlas of anatomy – CC-BY-SA 4.0**, itself
-derived from **BodyParts3D – The Database Center for Life Science – CC-BY-SA 2.1 Japan**. The built model
-and every export are derivative works under **CC-BY-SA 4.0** and must carry this attribution. The source
-FBX files and the built model are not stored in this repository: `python -m livmach all` regenerates
-them.
-
-Engineering log: [devlog/](devlog/README.md).
+The anatomy is derived from **Z-Anatomy – The open source atlas of anatomy – CC-BY-SA 4.0**, itself based on
+**BodyParts3D – The Database Center for Life Science – CC-BY-SA 2.1 Japan**. The built model, every export
+and the images in `docs/images/` are derivative works under **CC-BY-SA 4.0** and must keep this attribution.
+The source files and the built model are not stored here: `python -m livmach all` regenerates them.
