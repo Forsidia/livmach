@@ -1,0 +1,12 @@
+# environments
+.venv/
+__pycache__/
+*.pyc
+
+# large / generated data: rebuild with `python -m livmach all`
+# downloaded Z-Anatomy FBX files + Blender extraction
+data/
+# built body model (meshes, atlas)
+model/
+# phantom exports and ctsim scans
+output/

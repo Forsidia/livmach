@@ -1,0 +1,12 @@
+numpy>=2.0
+scipy>=1.13
+scikit-image>=0.24        # marching cubes
+fast-simplification>=0.1.9  # quadric mesh decimation
+pyvista>=0.44             # 3D rendering (VTK)
+pyvistaqt>=0.11
+PySide6>=6.7              # Qt GUI
+matplotlib>=3.8           # X-ray preview images
+numba>=0.60            # fast CPU rasteriser
+edt>=2.4               # fast multithreaded distance transform
+# optional GPU acceleration (NVIDIA): uv pip install cupy-cuda12x
+pydicom>=3.0          # DICOM export of the phantom (Weasis / any DICOM viewer)
