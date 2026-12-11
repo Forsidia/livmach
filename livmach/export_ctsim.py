@@ -130,7 +130,9 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
                      "grid_center_lps_mm": [cx, cy, cz], "materials_cm3": mats,
                      "frame_note": "model frame: z = 0 at the soles (not ICRP)",
                      "contrast": {"phase": contrast, "dose": contrast_dose,
-                                  "iodine_mg_per_ml": {k: C.PHASES[contrast][k] * contrast_dose for k in overrides}},
+                                  "iodine_mg_per_ml": {k: C.PHASES[contrast].get(k.split(":")[0], 0.0) * contrast_dose
+                                                       * (C.MEDULLA_FACTOR.get(contrast, 1.0) if k.endswith(":medulla") else 1.0)
+                                                       for k in overrides}},
                      **(extra_provenance or {})}
     js = ph.save(ph_dir, f"livmach_{name}")
     # default display window of the DICOM series: lung window if the region has lung, else soft tissue
