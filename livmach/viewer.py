@@ -430,8 +430,8 @@ def run(smoke_dir=None, on_start=None):
             self.name = QtWidgets.QLineEdit("chest")
             f.addRow("Export name", self.name)
             self.scan_mode = QtWidgets.QComboBox()
-            self.scan_mode.addItems(["Export only", "Export + quick CT scan (32 mm)", "Export + full CT scan"])
-            self.scan_mode.setCurrentIndex(1)
+            self.scan_mode.addItems(["Export only", "Export + quick CT scan (middle 32 mm only)", "Export + full CT scan"])
+            self.scan_mode.setCurrentIndex(2)          # full: the whole box (fast backend: ~15-40 s)
             self.scan_mode.setToolTip("Simulated CT of the exported phantom (polychromatic X-ray physics, noise, "
                                       "FBP reconstruction) written as a DICOM series next to the ground truth")
             f.addRow("Scan simulation", self.scan_mode)
