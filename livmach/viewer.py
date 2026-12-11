@@ -10,6 +10,7 @@ Phantom mode      motion frozen at chosen phases; a box widget selects the scan 
                   a simulated CT scan right away (bundled ctsim, fast GPU/CPU backend by default).
 Click an organ to identify it (picking uses the rest pose).
 """
+import json
 import os
 import sys
 import time
@@ -510,6 +511,31 @@ def run(smoke_dir=None, on_start=None):
                 self.last_out = p
                 cfg = os.path.join(p, "ctsim_config.json")
                 self.last_cfg = cfg if os.path.isfile(cfg) else None
+                box = self._export_box(self.last_cfg) if self.last_cfg else None
+                if box:                                  # show where the selected export was taken
+                    self._set_box(*box)
+                    self.preset.blockSignals(True)
+                    self.preset.setCurrentIndex(0)
+                    self.preset.blockSignals(False)
+                    self.name.setText(os.path.basename(p))
+                    self.pl.render()
+
+        @staticmethod
+        def _export_box(cfg_path):
+            """(centre, size) of an export's region box: as recorded, or (older exports) the phantom's
+            in-plane extent and the scan length."""
+            try:
+                cfg = json.load(open(cfg_path))
+                prov = json.load(open(cfg["baseline"]["json"]))["ctsim_provenance"]
+                if "region_box_mm" in prov:
+                    r = prov["region_box_mm"]
+                    return r["center"], r["size"]
+                g = json.load(open(cfg["baseline"]["json"]))["ctsim_grid"]
+                (nz, ny, nx), (dz, dy, dx) = g["shape_zyx"], g["spacing_zyx_mm"]
+                z0, z1 = cfg["scan"]["z_range_mm"]
+                return prov["region_center_lps_mm"], (nx * dx, ny * dy, z1 - z0)
+            except (OSError, KeyError, ValueError, TypeError):
+                return None
 
         def _browse_export(self):
             d = QtWidgets.QFileDialog.getExistingDirectory(self, "Export folder (with views/, scans/ or ECG.dcm)",
@@ -597,6 +623,7 @@ def run(smoke_dir=None, on_start=None):
             kw = dict(name=name, center=[(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2],
                       z_size_mm=b[5] - b[4], voxel_mm=float(self.voxel.currentText()), supersample=self.ss.value(),
                       fov_mm=float(np.clip(max(b[1] - b[0], b[3] - b[2]), 200, 500)),
+                      region_size_mm=(b[1] - b[0], b[3] - b[2], b[5] - b[4]),
                       model=self.model, motion=self.motion,
                       phases=(self.r_phase.value() / 100, self.c_phase.value() / 100),
                       contrast=self.contrast.currentData(), contrast_dose=self.dose.value() / 100,

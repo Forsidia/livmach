@@ -55,12 +55,13 @@ def region_around(model, keys, margin_mm=15.0):
 
 def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, model=None, margin_mm=4.0,
            fov_mm=None, meshes=None, views=True, extra_provenance=None, contrast="none", contrast_dose=1.0,
-           detail=True, arms="up", log=print):
+           detail=True, arms="up", region_size_mm=None, log=print):
     """fov_mm: reconstruction FOV (default: the whole body cross-section, 200..500 mm).
     meshes: deformed CT meshes (motion phase); views: also write Slicer NRRD + DICOM ground truth.
     contrast: none | arterial | portal_venous (livmach.contrast), contrast_dose scales the iodine amounts.
     detail: procedural CT detail (livmach.detail: cavity fat, bowel gas and stool, kidney cortex / medulla /
-    sinus, trabecular bone). arms: "up" = raised out of the field (clinical position), "down" = at the sides."""
+    sinus, trabecular bone). arms: "up" = raised out of the field (clinical position), "down" = at the sides.
+    region_size_mm: (x, y, z) of the selection box, recorded so the viewer can show it again."""
     t0 = time.time()
     model = model or Model()
     overrides = C.tissue_overrides(model.meta["organs"], contrast, contrast_dose)
@@ -127,6 +128,8 @@ def export(name, center, z_size_mm, voxel_mm=1.0, supersample=2, out_dir=None, m
                      "model_built": model.meta.get("built"), "region_center_lps_mm": [cx, cy, cz],
                      "z_size_mm": z_size_mm, "voxel_mm": voxel_mm, "supersample": ss,
                      "detail": bool(detail), "arms": arms,
+                     "region_box_mm": {"center": [cx, cy, cz],
+                                       "size": [float(v) for v in (region_size_mm or (2 * hx, 2 * hy, z_size_mm))]},
                      "grid_center_lps_mm": [cx, cy, cz], "materials_cm3": mats,
                      "frame_note": "model frame: z = 0 at the soles (not ICRP)",
                      "contrast": {"phase": contrast, "dose": contrast_dose,
