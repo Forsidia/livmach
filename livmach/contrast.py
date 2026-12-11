@@ -29,6 +29,8 @@ PHASES = {
         "liver": 2.2, "small_intestine": 1.5, "large_intestine": 1.2, "stomach": 1.5,
     },
 }
+# renal medulla vs cortex: corticomedullary phase (arterial) the medulla lags, nephrographic it catches up
+MEDULLA_FACTOR = {"arterial": 0.35, "portal_venous": 1.0}
 LABELS = {"none": "No contrast", "arterial": "Arterial phase (~35 s)", "portal_venous": "Portal venous phase (~70 s)"}
 
 
@@ -40,4 +42,8 @@ def tissue_overrides(organs, phase="none", dose=1.0):
         mg = table.get(o["key"], 0.0) * float(dose)
         if mg >= 0.05:
             out[o["key"]] = tissues.with_iodine(o["tissue"], mg)
+            if o["tissue"] == "kidney":           # medulla layer of livmach.detail
+                mm = mg * MEDULLA_FACTOR.get(phase, 1.0)
+                if mm >= 0.05:
+                    out[o["key"] + ":medulla"] = tissues.with_iodine("kidney_medulla", mm)
     return out

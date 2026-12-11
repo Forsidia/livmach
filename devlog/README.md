@@ -7,6 +7,7 @@ the current status.
 
 | Date | Highlights |
 |---|---|
+| [2026-12-11](2026-12-11.md) | Day 2: **issue #6 fixed**: arms raised out of the field, anatomical detail layer (cavity fat, muscles, colon stool + gas, kidney structure, cancellous bone), angular tube current modulation, kernel cut-off; skull no longer cut off (scan length rounded up); big regions fit in memory; detail on the GPU (export 24 s). |
 | [2026-12-10](2026-12-10.md) | Day 1: LivMach revived. Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; phantom export (19 s GPU / 23 s CPU); Slicer/Weasis ground truth; contrast phases; **ctsim merged in with a new fast CT backend** (288-slice chest in 8 s GPU / 90 s CPU, all checks pass); **body monitor + 12-lead ECG DICOM export**; saved-export picker. |
 | [2026-12-06](2026-12-06.md) | (ctsim) Fixed the XCIST y-offset convention; ICRP 145 voxeliser (jaw region, r = 0.990). |
 | [2026-12-01](2026-12-01.md) | (ctsim) XCIST install, thorax and dental baselines, simulation + FDK pipeline, DICOM export, validation. |
@@ -16,8 +17,10 @@ the current status.
   soft tissue −57 HU, fat −72 HU, air −947 HU, centroid shift 2.7 voxels ([2026-12-10](2026-12-10.md)).
 * **#2** XCIST backend has no beam-hardening correction (ctsim issue #3). The fast backend applies a water
   correction (water flat, bone about 50 HU low).
-* **#3** Missing Z-Anatomy structures: ileum, caecum, rectum. Hollow organs are solid (no bowel or stomach gas).
+* **#3** Missing Z-Anatomy structures: ileum, caecum, rectum. (Bowel / stomach gas and contents: done
+  procedurally by `livmach/detail.py`, 2026-12-11.)
 * **#4** Headless 3D Slicer load test returns no result (ctsim issue #2); `livmach scan` skips it.
-* **#6** **Next session:** lower-abdomen / pelvis CT output not right (lateral streaks, no bowel gas,
-  bone beam hardening, constant mA). Plan in [2026-12-10](2026-12-10.md) §12.
+* **#6** ✅ Fixed 2026-12-11 (arms up, detail layer, tube current modulation, kernel cut-off). Left: a
+  two-pass bone beam-hardening correction (bone reads ~30 HU low).
+* **#7** Head-to-toe export at 1 mm: memory fixes in place but not verified at full size.
 * **#5** Fast backend noise is about 0.6 × XCIST's at matched settings (simpler detector noise model).

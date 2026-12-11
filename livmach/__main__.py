@@ -39,6 +39,10 @@ def main(argv=None):
     p.add_argument("--contrast", default="none", choices=["none", "arterial", "portal_venous"],
                    help="iodinated contrast phase (default none)")
     p.add_argument("--contrast-dose", type=float, default=1.0, help="scale of the contrast iodine amounts (default 1)")
+    p.add_argument("--arms", default="up", choices=["up", "down"],
+                   help="arms raised out of the field (default, clinical position) or at the sides")
+    p.add_argument("--no-detail", action="store_true",
+                   help="plain organ solids (no cavity fat, bowel gas, kidney structure, trabecular bone)")
     p = sub.add_parser("scan", help="simulated CT of an exported phantom (bundled ctsim, fast backend by default)")
     p.add_argument("config", help="ctsim_config.json written by export-ctsim")
     p.add_argument("--quick", action="store_true", help="one 32 mm segment, 492 views")
@@ -87,7 +91,7 @@ def main(argv=None):
                 ap.error("--center needs --z-size")
             center, zs = a.center, a.z_size
         export(a.name, center, zs, voxel_mm=a.voxel, supersample=a.supersample, out_dir=a.out, model=m,
-               contrast=a.contrast, contrast_dose=a.contrast_dose)
+               contrast=a.contrast, contrast_dose=a.contrast_dose, detail=not a.no_detail, arms=a.arms)
     if a.cmd == "scan":
         from .ctscan import scan
         ok, _ = scan(a.config, quick=a.quick, backend=a.backend, seed=a.seed)

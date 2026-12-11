@@ -15,9 +15,12 @@ Model, per axial slice (z resolution = slice interval, box slice profile):
      graphite prefilter), `physics.energyCount` energy bins.
   4. noise: quantum (Gaussian with the energy-integrating variance sum N E^2, flux from mA, rotation
      time, views and the detector aperture) + electronic (scanner.eNoise / scanner.detectionGain).
+     Optional angular tube current modulation (protocol.tubeCurrentModulation = "angular"): dose-neutral
+     mA per view ~ sqrt(attenuation of its thickest ray), as clinical AEC does for lateral views.
   5. -log, water beam-hardening correction per detector channel (as on clinical scanners), so water
      reads flat; bone and iodine keep their (smaller) residual beam hardening.
-  6. FBP: Ram-Lak filter with the kernel's window (soft / standard / bone), pixel-driven backprojection.
+  6. FBP: Ram-Lak filter with the kernel's window (soft / standard / bone), cut off at the recon pixel's or
+     the detector's Nyquist frequency (whichever is lower), pixel-driven backprojection.
 
 Output: mu (1/mm) volume [z, y, x] on the recon grid, same conventions as xcist_sim:
 pixel j centred at (j - (M-1)/2) * fov / M, rows = +y (posterior), cols = +x (left), slices increasing z.
@@ -283,9 +286,11 @@ class _Engine:
 
 # ---------------------------------------------------------------------------------------------- physics
 
-def _ramp(nu, du, px, kernel):
+def _ramp(nu, du, px, kernel, det_iso=None):
     """Frequency response of the Ram-Lak filter (Kak & Slaney spatial form) with the kernel's window.
-    The window is set on the recon pixel's Nyquist frequency 1/(2 px)."""
+    The window ends at the recon pixel's Nyquist frequency 1/(2 px), but never beyond the detector's
+    1/(2 det_iso) (det_iso: detector cell at the isocentre): a small FOV with fine pixels then gets finer
+    pixels, not noise the detector could never resolve."""
     n = 1 << int(math.ceil(math.log2(2 * nu)))
     k = np.arange(n)
     k = np.where(k > n // 2, k - n, k)
@@ -294,7 +299,10 @@ def _ramp(nu, du, px, kernel):
     odd = (k % 2) == 1
     h[odd] = -1.0 / (np.pi * k[odd] * du) ** 2
     H = np.real(np.fft.rfft(h)) * du
-    f = np.fft.rfftfreq(n, du) * 2 * px            # frequency / recon Nyquist
+    fc = 1 / (2 * px)
+    if det_iso:
+        fc = min(fc, 1 / (2 * det_iso))
+    f = np.fft.rfftfreq(n, du) / fc                # frequency / cut-off
     kernel = (kernel or "standard").lower()
     if kernel in ("bone", "sharp", "ramlak"):
         win = np.sinc(f / 2)                        # Shepp-Logan
@@ -361,6 +369,9 @@ class Physics:
         self.quantum = bool(int(getattr(Ph, "enableQuantumNoise", 1)))
         self.electronic = bool(int(getattr(Ph, "enableElectronicNoise", 1)))
         self.photons_centre = float(n0u[len(u) // 2].sum())
+        # tube current modulation (fast backend only; XCIST ignores the key): "angular" = dose-neutral mA per
+        # view proportional to sqrt(attenuation of the view's thickest ray), like the angular part of AEC
+        self.tcm = str(getattr(P, "tubeCurrentModulation", "none") or "none").lower()
         # material basis: mu_m(E_bin) ~= sum_b C[m, b] A[b, E_bin]
         self.materials = list(materials)
         MU = np.stack([self.mu_bin(mu(m)) for m in self.materials])                   # [M, e]
@@ -402,12 +413,21 @@ class Physics:
             sig += ws[e] * t
             if var is not None:
                 var += wv[e] * t
+        air = xp.asarray(self.air, xp.float32)
+        m = None
+        if self.tcm == "angular":
+            # mA factor per (slice, view): sqrt of the transmission ratio of the view's thickest ray, mean 1
+            a = -xp.log(xp.maximum(sig, 1e-6 * air.min()) / air).max(axis=2)          # [z, v]
+            m = xp.exp(0.5 * (a - a.mean(axis=1, keepdims=True)))
+            m = xp.clip(m / m.mean(axis=1, keepdims=True), 0.4, 2.5)
+            m = (m / m.mean(axis=1, keepdims=True))[:, :, None].astype(xp.float32)
         noise = var if var is not None else xp.zeros_like(sig)
+        if m is not None:                      # signal scales with m: relative quantum variance 1/m, electronic 1/m^2
+            noise = noise / m
         if self.electronic:
-            noise = noise + self.sigma_e ** 2
+            noise = noise + (self.sigma_e ** 2 if m is None else self.sigma_e ** 2 / (m * m))
         if self.quantum or self.electronic:
             sig += xp.sqrt(noise) * rng.standard_normal(sig.shape, dtype=xp.float32)
-        air = xp.asarray(self.air, xp.float32)
         p = -xp.log(xp.maximum(sig, 1e-3 * air.min()) / air)
         # water beam-hardening correction (linear interpolation in the per-channel table)
         K = self.bhc.shape[1]
@@ -481,7 +501,9 @@ def run_axial_series(phantom_json, cfg_files, work_dir, z_min, z_max, slices_per
     for i, m in enumerate(ph.maps):
         C[i] = phys.C[names.index(m.material)]
     W = _slice_weights(ph, z_slices, float(slice_interval))
-    n_pad, H = _ramp(nu, du, px, getattr(R, "kernelType", "standard"))
+    S = cfg["scanner"]
+    det_iso = float(S.detectorColSize) * float(S.sid) / float(S.sdd)
+    n_pad, H = _ramp(nu, du, px, getattr(R, "kernelType", "standard"), det_iso)
     g = np.fft.irfft(H, n=n_pad)                                   # filter kernel in space (circular)
     lag = np.arange(nu)[None, :] - np.arange(nu)[:, None]          # out - in
     T = g[lag % n_pad].astype(np.float32)                          # q = p @ T (linear convolution as GEMM:

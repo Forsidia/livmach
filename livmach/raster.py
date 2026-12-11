@@ -95,24 +95,34 @@ def _jitter(h):
 
 
 # ---------------------------------------------------------------------------- CUDA
-def _winding_cuda(verts, faces, origin, h, shape):
+def _winding_cuda(verts, faces, origin, h, shape, budget_bytes=2.5e9):
+    """Rays along z per (y, x) column. The grid is done in y slabs of at most budget_bytes of GPU memory
+    (~13 bytes per voxel: int32 crossings, int64 running sum, bool), so large regions (head to pelvis at
+    0.5 mm, ~1e9 voxels) fit an 8-12 GB card."""
     import cupy as cp
     nz, ny, nx = shape
     T, sgn = _prep(verts, faces)
     if len(T) == 0:
         return np.zeros(shape, bool)
     jx, jy = _jitter(h)
-    diff = cp.zeros((ny, nx, nz + 1), cp.int32)
     dT, dS = cp.asarray(T), cp.asarray(sgn)
     k = _get_cuda_kernel()
     n = len(T)
-    k(((n + 255) // 256,), (256,), (dT, dS, np.int32(n), np.float64(origin[0]), np.float64(origin[1]),
-                                   np.float64(origin[2]), np.float64(h), np.float64(jx), np.float64(jy),
-                                   np.int32(nx), np.int32(ny), np.int32(nz), diff))
+    out = np.zeros(shape, bool)
+    rows = int(max(1, min(ny, budget_bytes // (13 * nx * (nz + 1)))))
     try:
-        w = cp.cumsum(diff[:, :, :nz], axis=2) > 0
-        del diff
-        return cp.asnumpy(cp.ascontiguousarray(w.transpose(2, 0, 1)))
+        for j0 in range(0, ny, rows):
+            j1 = min(ny, j0 + rows)
+            diff = cp.zeros((j1 - j0, nx, nz + 1), cp.int32)
+            k(((n + 255) // 256,), (256,), (dT, dS, np.int32(n), np.float64(origin[0]),
+                                           np.float64(origin[1] + j0 * h), np.float64(origin[2]), np.float64(h),
+                                           np.float64(jx), np.float64(jy), np.int32(nx), np.int32(j1 - j0),
+                                           np.int32(nz), diff))
+            w = cp.cumsum(diff[:, :, :nz], axis=2) > 0
+            del diff
+            out[:, j0:j1, :] = cp.asnumpy(w).transpose(2, 0, 1)
+            del w
+        return out
     finally:
         _free_gpu()
 
@@ -223,10 +233,30 @@ def edt(mask, h=1.0, max_mm=None):
 _numba_frac = None
 
 
-def block_fractions(lab, ss, labels):
+def iter_block_fractions(lab, ss, labels):
+    """(label, fraction map) one label at a time: memory for one map instead of all of them."""
+    b = backend()
+    if b == "cuda":
+        try:
+            import cupy as cp
+            nz, ny, nx = (s // ss for s in lab.shape)
+            try:
+                g = cp.asarray(lab[:nz * ss, :ny * ss, :nx * ss]).reshape(nz, ss, ny, ss, nx, ss)
+                for t in labels:
+                    yield t, cp.asnumpy((g == t).sum(axis=(1, 3, 5), dtype=cp.uint16).astype(cp.float32) / ss ** 3)
+                return
+            finally:
+                _free_gpu()
+        except Exception as e:                          # e.g. out of GPU memory: per label on the CPU
+            print(f"[raster] CUDA fractions failed ({type(e).__name__}); using CPU")
+    for t in labels:
+        yield t, block_fractions(lab, ss, [t], _cpu=True)[t]
+
+
+def block_fractions(lab, ss, labels, _cpu=False):
     """Fraction of each label inside every ss^3 block of `lab` [z,y,x] -> {label: float32 [z/ss, y/ss, x/ss]}."""
     nz, ny, nx = (s // ss for s in lab.shape)
-    b = backend()
+    b = backend() if not _cpu else ("numba" if backend() in ("cuda", "numba") else backend())
     if b == "cuda":
         try:
             import cupy as cp

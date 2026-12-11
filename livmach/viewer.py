@@ -384,7 +384,7 @@ def run(smoke_dir=None, on_start=None):
             self.spin = {}
             for lab in ("Centre X (L)", "Centre Y (P)", "Centre Z (S)", "Size X", "Size Y", "Size Z"):
                 s = QtWidgets.QDoubleSpinBox()
-                s.setRange(-2000, 2000) if lab.startswith("Centre") else s.setRange(10, 1000)
+                s.setRange(-2000, 2000) if lab.startswith("Centre") else s.setRange(10, 2000)   # up to head-to-toe
                 s.setDecimals(0)
                 s.setSuffix(" mm")
                 s.valueChanged.connect(self._spin_changed)
@@ -417,6 +417,16 @@ def run(smoke_dir=None, on_start=None):
             self.contrast.currentIndexChanged.connect(lambda _i: self.dose.setEnabled(self.contrast.currentData() != "none"))
             self.dose.setEnabled(False)
             f.addRow("Contrast dose", self.dose)
+            self.arms_up = QtWidgets.QCheckBox("Arms raised (out of the field)")
+            self.arms_up.setChecked(True)
+            self.arms_up.setToolTip("Clinical position for chest / abdomen CT. Arms at the sides cross every lateral "
+                                    "ray and cause streaks.")
+            self.detail = QtWidgets.QCheckBox("Anatomical detail")
+            self.detail.setChecked(True)
+            self.detail.setToolTip("Fat around the organs, bowel gas and stool, kidney cortex / medulla / sinus, "
+                                   "trabecular bone (livmach.detail)")
+            f.addRow(self.arms_up)
+            f.addRow(self.detail)
             self.name = QtWidgets.QLineEdit("chest")
             f.addRow("Export name", self.name)
             self.scan_mode = QtWidgets.QComboBox()
@@ -557,7 +567,7 @@ def run(smoke_dir=None, on_start=None):
 
         def _update_scan_info(self):
             sz = self.spin["Size Z"].value()
-            n_seg = max(1, int(sz // 32))
+            n_seg = max(1, int(np.ceil(sz / 32 - 1e-6)))            # export rounds up: the box is all scanned
             fov = float(np.clip(max(self.spin["Size X"].value(), self.spin["Size Y"].value()), 200, 500))
             self.scan_info.setText(f"Scan: {n_seg * 32} mm ({n_seg * 32} x 1 mm slices; quick: 32), recon FOV "
                                    f"{fov:.0f} mm, 120 kVp, 200 mAs, 984 views (thorax protocol). The phantom keeps "
@@ -589,7 +599,8 @@ def run(smoke_dir=None, on_start=None):
                       fov_mm=float(np.clip(max(b[1] - b[0], b[3] - b[2]), 200, 500)),
                       model=self.model, motion=self.motion,
                       phases=(self.r_phase.value() / 100, self.c_phase.value() / 100),
-                      contrast=self.contrast.currentData(), contrast_dose=self.dose.value() / 100)
+                      contrast=self.contrast.currentData(), contrast_dose=self.dose.value() / 100,
+                      arms="up" if self.arms_up.isChecked() else "down", detail=self.detail.isChecked())
             self.export_btn.setEnabled(False)
             self.worker = ExportWorker(kw)
             self.worker.line.connect(self._log)
