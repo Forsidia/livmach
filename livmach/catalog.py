@@ -96,6 +96,17 @@ ORGANS = [
     _o("spinal_cord", "Spinal cord", "nervous", "brain", N, (0.98, 0.90, 0.55),
        under=[r"Spinal cord\.g"], voxel_mm=0.5, close_mm=0.5, order=60, view_tris=10_000,
        fill="union"),
+    # The globe leaves out sclera and cornea: filled, they are an opaque ball that hides the iris.
+    # The lens is dark because it is what shows through the pupil.
+    _o("eyeballs", "Eyeballs", "nervous", "fluid", N, (0.96, 0.95, 0.92),
+       names=[r"(Anterior|Posterior) segment of eyeball\.[lr]", r"Vitreous body\.[lr]"], voxel_mm=0.4, order=60,
+       view_tris=12_000, fill="union"),
+    _o("lenses", "Lenses (pupils)", "nervous", "eye_lens", N, (0.05, 0.05, 0.06),
+       names=[r"Lens\.[lr]"], voxel_mm=0.3, order=61, view_tris=3_000),
+    _o("irises", "Irises", "nervous", "soft_tissue", N, (0.30, 0.45, 0.62),
+       names=[r"Iris\.[lr]"], voxel_mm=0.25, order=62, view_tris=6_000),
+    _o("optic_nerves", "Optic nerves", "nervous", "brain", N, (0.98, 0.90, 0.55),
+       names=[r"Optic nerve \(II\)\.[lr]"], voxel_mm=0.4, order=59, view_tris=4_000),
 
     # ---------------------------------------------------------------- respiratory
     _o("lung_right", "Right lung", "respiratory", "lung", V, (0.95, 0.62, 0.66),

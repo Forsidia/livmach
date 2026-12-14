@@ -8,8 +8,10 @@ Simulation mode   breathing + heartbeat, animated on the GPU: every organ mesh c
 Phantom mode      motion frozen at chosen phases; a box widget selects the scan region, scan settings below it;
                   export writes the XCIST phantom + ctsim config (+ Slicer / DICOM ground truth) and can run
                   a simulated CT scan right away (bundled ctsim, fast GPU/CPU backend by default).
-Click an organ to identify it (picking uses the rest pose).
+Click an organ to identify it (picking uses the rest pose). "Labels on hover" names the structure under the
+mouse (livmach.labels: CPU ray cast, at most HOVER_HZ per second, no extra rendering).
 """
+import html
 import json
 import os
 import sys
@@ -24,6 +26,9 @@ from .motion import Motion, cardiac_phase, pulse_phase, respiratory_phase
 
 SLICER = os.environ.get("LIVMACH_SLICER", os.path.expanduser("~/Slicer/Slicer"))
 WEASIS = os.environ.get("LIVMACH_WEASIS", "/opt/weasis/bin/Weasis")
+
+HOVER_HZ = 30
+HOVER_MIN_OPACITY = 0.3     # hover looks through systems fainter than this (skin) unless nothing else is hit
 
 _VS_DEC = "//VTK::PositionVC::Dec\nin vec3 dBreath;\nin vec3 dHeart;\nin vec3 dPulse;"
 _VS_IMPL = ("vec4 vMC = vertexMC + vec4(uBreath * dBreath + uHeart * dHeart + uPulse * dPulse, 0.0);\n"
@@ -200,6 +205,14 @@ def run(smoke_dir=None, on_start=None):
             pl.iren.add_observer("LeftButtonPressEvent", self._on_press)
             pl.iren.add_observer("LeftButtonReleaseEvent", self._on_release)
             self.picker = vtk.vtkPropPicker()
+            # hover labels: the mouse event only stores the position, _tick does the (throttled) ray cast
+            self.hover, self._hover_pos, self._hover_t, self._phase = None, None, 0.0, (0.0, 0.0)
+            self.hover_label = QtWidgets.QLabel(self, QtCore.Qt.ToolTip | QtCore.Qt.WindowTransparentForInput)
+            self.hover_label.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+            self.hover_label.setTextFormat(QtCore.Qt.RichText)
+            self.hover_label.setStyleSheet("background:#1d2027; color:#f2f2f2; border:1px solid #6b7285; padding:4px;")
+            pl.iren.add_observer("MouseMoveEvent", self._on_hover_move)
+            pl.iren.add_observer("LeaveEvent", lambda *_: self._hide_hover())
             # scan box (phantom mode)
             self.box_widget = pl.add_box_widget(self._on_box, bounds=(-150, 150, -120, 120, 1190, 1410),
                                                 rotation_enabled=False, color="#ffd400", outline_translation=True)
@@ -233,6 +246,59 @@ def run(smoke_dir=None, on_start=None):
                         f"{o['name']}  |  system: {SYSTEMS[o['system']][0]}  |  tissue: {t} "
                         f"({tissues.density(t)} g/cm³, ~{tissues.hu(t)} HU)  |  volume {o['build']['volume_ml']:.0f} ml"
                         f"  |  {len(o['build']['source_objects'])} Z-Anatomy objects")
+
+        # ------------------------------------------------------------ hover labels
+        def _hover_toggled(self, on):
+            if on and self.hover is None:
+                from .labels import HoverPicker
+                self.hover = HoverPicker(self.model.view_meshes(), self.motion, self.model.dir)
+            if not on:
+                self._hide_hover()
+
+        def _on_hover_move(self, obj, ev):
+            if self.hover_on.isChecked():
+                self._hover_pos = self.pl.iren.interactor.GetEventPosition()
+
+        def _hide_hover(self):
+            self._hover_pos = None
+            self.hover_label.hide()
+
+        def _update_hover(self):
+            now = time.perf_counter()
+            if self._hover_pos is None or now - self._hover_t < 1 / HOVER_HZ:
+                return
+            if QtWidgets.QApplication.mouseButtons() != QtCore.Qt.NoButton:     # rotating / dragging the box
+                self._hide_hover()
+                return
+            (x, y), self._hover_pos, self._hover_t = self._hover_pos, None, now
+            hit = self._hover_pick(x, y)
+            if hit is None:
+                self.hover_label.hide()
+                return
+            k, part = hit
+            o = self.by_key[k]
+            sub = [s for s in (o["name"], SYSTEMS[o["system"]][0]) if s != (part or o["name"])]
+            self.hover_label.setText(f"<b>{html.escape(part or o['name'])}</b><br>"
+                                     f"<span style='color:#b8bfd0'>{html.escape(' · '.join(sub))}</span>")
+            self.hover_label.adjustSize()
+            self.hover_label.move(QtGui.QCursor.pos() + QtCore.QPoint(16, 18))
+            self.hover_label.show()
+
+        def _hover_pick(self, x, y):
+            """(organ key, structure name) at display position x, y (VTK pixels), or None."""
+            ren = self.pl.renderer
+            ends = []
+            for z in (0.0, 1.0):                                                # near and far plane
+                ren.SetDisplayPoint(x, y, z)
+                ren.DisplayToWorld()
+                w = ren.GetWorldPoint()
+                ends.append(np.array(w[:3]) / w[3])
+            solid, faint = [], []
+            for k, a in self.actors.items():
+                op = a.GetProperty().GetOpacity()
+                if a.GetVisibility() and op > 0:
+                    (solid if op >= HOVER_MIN_OPACITY else faint).append(k)
+            return self.hover.pick(*ends, solid, *self._phase) or self.hover.pick(*ends, faint, *self._phase)
 
         # ------------------------------------------------------------ organ panel
         def _build_organ_panel(self):
@@ -272,6 +338,10 @@ def run(smoke_dir=None, on_start=None):
                 b.clicked.connect(lambda _=False, t=txt: self.reset_view(t))
                 row.addWidget(b)
             v.addLayout(row)
+            self.hover_on = QtWidgets.QCheckBox("Labels on hover")
+            self.hover_on.setToolTip("Name the structure under the mouse")
+            self.hover_on.toggled.connect(self._hover_toggled)
+            v.addWidget(self.hover_on)
             self.lay.addWidget(box)
 
         def _swatch(self, col):
@@ -346,6 +416,7 @@ def run(smoke_dir=None, on_start=None):
             return self.t_paused
 
         def _set_phase(self, r, c, a):
+            self._phase = (float(r), float(c))
             for u in self.uniforms:
                 u.SetUniformf("uBreath", float(r))
                 u.SetUniformf("uHeart", float(c))
@@ -364,6 +435,7 @@ def run(smoke_dir=None, on_start=None):
                     self.monitor.tick(t, {"hr": self.hr.value(), "rr": self.rr.value(),
                                           "depth": self.depth.value() / 100, "heart_on": self.heart_on.isChecked(),
                                           "breath_on": self.breath_on.isChecked()})
+            self._update_hover()
             self.frames += 1
             now = time.perf_counter()
             if now - self.fps_t > 1.0:

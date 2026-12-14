@@ -32,7 +32,7 @@ The new one starts from a whole body and works inward.
 
 | | |
 |---|---|
-| **Digital twin** | 40 structures from the open [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas, each a watertight solid with a tissue material (density and ICRU 46 elemental composition) |
+| **Digital twin** | 44 structures from the open [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas, each a watertight solid with a tissue material (density and ICRU 46 elemental composition) |
 | **Simulation mode** | real-time 3D viewer with breathing (diaphragm, chest wall, abdominal organs) and heartbeat (cardiac contraction, arterial pulse), animated on the GPU |
 | **Phantom mode** | drag a box over any region, choose voxel size, breathing and cardiac phase and **iodinated contrast** (arterial / portal venous), and export |
 | **Phantom export** | XCIST voxel phantom (usable with [XCIST](https://github.com/xcist/main) directly), ground-truth CT volume and organ segmentation for **3D Slicer**, DICOM for **Weasis** or any DICOM viewer |
@@ -99,6 +99,8 @@ Waveform Storage for longer recordings (int16, 2.5 µV/LSB, 250–1000 Hz). Weas
 
 * **Systems and organs:** show or hide anything, set opacity per system, click a structure to see its name,
   tissue, density, CT number and volume.
+* **Labels on hover** (checkbox, off by default): names the individual Z-Anatomy structure under the mouse,
+  e.g. *Femur (right)*. One CPU ray cast per mouse move, no label objects in the scene and no extra rendering.
 * **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale. Motion is applied
   in a vertex shader, so the GPU moves the vertices and each frame only updates three numbers per organ.
 * **Body monitor** (button in the Simulation tab, opens its own window): ECG lead II, pleth, respiration
@@ -162,6 +164,7 @@ Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids �
 | `livmach/export_ctsim.py`, `livmach/xcist_io.py`, `livmach/imaging_io.py` | phantom, NRRD, segmentation and DICOM writers |
 | `livmach/ecg.py`, `livmach/monitor.py` | heart-vector ECG model, DICOM ECG writer, body monitor window |
 | `livmach/ctscan.py` | runs the bundled ctsim on an export |
+| `livmach/labels.py` | hover labels: structure name per viewer triangle, ray picking on the moving body |
 | `livmach/viewer.py` | the Qt / VTK viewer |
 | `tools/make_readme_gif.py` | records the README animation from the live viewer (clock stepped per frame) |
 | `ctsim/` | CT simulator (own [README](ctsim/README.md)): `fastct.py` fast backend, `xcist_sim.py` XCIST backend, HU calibration, DICOM, validation; also ctsim's dental and ICRP 145 phantoms |

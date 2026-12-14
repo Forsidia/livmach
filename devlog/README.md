@@ -7,6 +7,7 @@ the current status.
 
 | Date | Highlights |
 |---|---|
+| [2026-12-14](2026-12-14.md) | Eyes and optic nerves added (44 structures); labels on hover (CPU ray cast, follows the breathing body, no fps cost). |
 | [2026-12-11](2026-12-11.md) | Day 2: **issue #6 fixed**: arms raised out of the field, anatomical detail layer (cavity fat, muscles, colon stool + gas, kidney structure, cancellous bone), angular tube current modulation, kernel cut-off; skull no longer cut off (scan length rounded up); big regions fit in memory; detail on the GPU (export 24 s). |
 | [2026-12-10](2026-12-10.md) | Day 1: LivMach revived. Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; phantom export (19 s GPU / 23 s CPU); Slicer/Weasis ground truth; contrast phases; **ctsim merged in with a new fast CT backend** (288-slice chest in 8 s GPU / 90 s CPU, all checks pass); **body monitor + 12-lead ECG DICOM export**; saved-export picker. |
 | [2026-12-06](2026-12-06.md) | (ctsim) Fixed the XCIST y-offset convention; ICRP 145 voxeliser (jaw region, r = 0.990). |

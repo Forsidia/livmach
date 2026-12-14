@@ -15,13 +15,14 @@ Breathing (quiet tidal breathing, amplitudes scaled by `breath_scale`):
     pushed down, fading to 0 at the pelvic brim
   * chest wall moves forward and out (ribs and costal cartilage also rise a little); lungs follow; the belly
     moves forward
-  * skull, spine, pelvis, limbs, brain and spinal cord stay still
+  * skull, spine, pelvis, limbs, brain, spinal cord and eyes stay still
 Heartbeat: the heart contracts toward its centre (fading over the surrounding 50 %), arteries widen with
 the pulse wave along their surface normals.
 """
 import numpy as np
 
-RIGID = {"skull", "spine", "shoulder_girdle", "arm_bones", "pelvis", "leg_bones", "brain", "spinal_cord"}
+RIGID = {"skull", "spine", "shoulder_girdle", "arm_bones", "pelvis", "leg_bones", "brain", "spinal_cord",
+         "eyeballs", "lenses", "irises", "optic_nerves"}
 WALL = {"body", "ribcage", "costal_cartilage"}
 LUNGS = {"lung_right", "lung_left"}
 

@@ -10,6 +10,7 @@ Output (model/):
   body_model.json   organs, systems, tissues, provenance and attribution
   meshes_ct.npz     <key>_v float32 (n,3) mm, <key>_f int32 (m,3): watertight solids used for scanning
   meshes_view.npz   same keys, lighter meshes for the viewer
+  part_labels.npz   source structure of every viewer triangle (hover labels, livmach.labels)
 """
 import json
 import multiprocessing as mp
@@ -20,6 +21,7 @@ import numpy as np
 
 from . import EXTRACT_DIR, MODEL_DIR, geometry as G, tissues
 from .catalog import ORGANS, SOURCE_FILES, SYSTEMS
+from .labels import build_labels
 
 CT_KEEP = 0.2           # ct mesh keeps ~20 % of the marching-cubes triangles (still sub-voxel accurate)
 MIN_PART_TRIS = 4
@@ -113,6 +115,7 @@ def build(keys=None, log=print):
                     f"view {info['view_tris']:6d}  {info['volume_ml']:9.1f} ml  {info['build_s']:5.1f} s")
     np.savez_compressed(ct_path, **ct)
     np.savez_compressed(view_path, **view)
+    build_labels(view, [o["key"] for o in organs], log)
     meta = {
         "name": "livmach",
         "description": "Simplified digital twin of an adult human body: major organs, main circulation, skeleton "
