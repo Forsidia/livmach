@@ -21,6 +21,7 @@ import numpy as np
 
 from . import MODEL_DIR, ROOT, tissues
 from .catalog import SYSTEMS
+from .circulation import CirculationDriver
 from .contrast import LABELS as CONTRAST_LABELS
 from .motion import Motion, cardiac_phase, pulse_phase, respiratory_phase
 
@@ -111,6 +112,7 @@ def run(smoke_dir=None, on_start=None):
             self.last_cfg = None
             self.last_out = None
             self.monitor = None
+            self.circ = CirculationDriver()
 
             split = QtWidgets.QSplitter()
             self.setCentralWidget(split)
@@ -385,6 +387,22 @@ def run(smoke_dir=None, on_start=None):
             f.addRow("Heart rate", self.hr)
             f.addRow("Breathing depth", self.depth)
             f.addRow("Time scale", self.speed)
+            self.circ_on = QtWidgets.QCheckBox("Circulation model")
+            self.circ_on.setChecked(True)
+            self.circ_on.setToolTip("Heartbeat and arterial pulse from the 0D circulation (heart, valves, systemic and "
+                                    "pulmonary circuits). Off: the old fixed waveforms.")
+            f.addRow(self.circ_on)
+            self.contract = QtWidgets.QSpinBox(); self.contract.setRange(30, 200); self.contract.setValue(100)
+            self.contract.setSuffix(" %")
+            self.contract.setToolTip("Ventricular contractility (end-systolic elastance), % of normal")
+            self.resist = QtWidgets.QSpinBox(); self.resist.setRange(30, 300); self.resist.setValue(100)
+            self.resist.setSuffix(" %")
+            self.resist.setToolTip("Systemic vascular resistance, % of normal")
+            f.addRow("Contractility", self.contract)
+            f.addRow("Vascular resistance", self.resist)
+            for wdg in (self.hr, self.contract, self.resist):
+                wdg.valueChanged.connect(self._circ_params)
+            self.circ_on.toggled.connect(lambda on: (self.contract.setEnabled(on), self.resist.setEnabled(on)))
             self.phase_label = QtWidgets.QLabel()
             self.phase_label.setMinimumWidth(10)
             f.addRow("Phase", self.phase_label)
@@ -393,6 +411,10 @@ def run(smoke_dir=None, on_start=None):
             mb.clicked.connect(self._open_monitor)
             f.addRow(mb)
             return w
+
+        def _circ_params(self, *_):
+            self.circ.set(hr_bpm=self.hr.value(), contractility=self.contract.value() / 100,
+                          resistance=self.resist.value() / 100)
 
         def _open_monitor(self):
             if self.monitor is None:
@@ -426,15 +448,27 @@ def run(smoke_dir=None, on_start=None):
             if self.tabs.currentIndex() == 0:
                 t = self._sim_time()
                 r = respiratory_phase(t, self.rr.value()) * self.depth.value() / 100 if self.breath_on.isChecked() else 0
-                c = cardiac_phase(t, self.hr.value()) if self.heart_on.isChecked() else 0
-                a = pulse_phase(t, self.hr.value()) if self.heart_on.isChecked() else 0
+                use_circ = self.circ_on.isChecked() and self.heart_on.isChecked()
+                if use_circ:
+                    self.circ.advance(t)
+                    c, a = self.circ.phases()
+                elif self.heart_on.isChecked():
+                    c, a = cardiac_phase(t, self.hr.value()), pulse_phase(t, self.hr.value())
+                else:
+                    c = a = 0
                 self._set_phase(r, c, a)
-                self.phase_label.setText(f"breath {r:.2f}  heart {c:.2f}  pulse {a:.2f}")
+                txt = f"breath {r:.2f}  heart {c:.2f}  pulse {a:.2f}"
+                v = self.circ.vitals() if use_circ else None
+                if v is not None:
+                    txt += (f"\nABP {v['SBP']:.0f}/{v['DBP']:.0f} ({v['MAP']:.0f})  SV {v['SV']:.0f} ml  "
+                            f"CO {v['CO']:.1f} L/min")
+                self.phase_label.setText(txt)
                 self.pl.render()
                 if self.monitor is not None:
                     self.monitor.tick(t, {"hr": self.hr.value(), "rr": self.rr.value(),
                                           "depth": self.depth.value() / 100, "heart_on": self.heart_on.isChecked(),
-                                          "breath_on": self.breath_on.isChecked()})
+                                          "breath_on": self.breath_on.isChecked(),
+                                          "circ": self.circ if use_circ else None})
             self._update_hover()
             self.frames += 1
             now = time.perf_counter()

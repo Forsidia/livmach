@@ -7,7 +7,7 @@ the current status.
 
 | Date | Highlights |
 |---|---|
-| [2026-12-22](2026-12-22.md) | Roadmap written (`ROADMAP.md`): circulation + respiratory coupling, skin / fat / muscle detail, movement, dental CBCT + pathology panel. C1 + C2: 0D circulation model (118/73 mmHg, CO 5.1 L/min) and `livmach circulation` Wiggers diagram. |
+| [2026-12-22](2026-12-22.md) | Roadmap written (`ROADMAP.md`): circulation + respiratory coupling, skin / fat / muscle detail, movement, dental CBCT + pathology panel. C1 + C2: 0D circulation model (118/73 mmHg, CO 5.1 L/min) and `livmach circulation` Wiggers diagram. C1b atria (20 % atrial kick); C3 the model drives the 3D heartbeat, pulse and monitor (new ABP trace). |
 | [2026-12-14](2026-12-14.md) | Eyes and optic nerves added (44 structures); labels on hover (CPU ray cast, follows the breathing body, no fps cost). |
 | [2026-12-11](2026-12-11.md) | Day 2: **issue #6 fixed**: arms raised out of the field, anatomical detail layer (cavity fat, muscles, colon stool + gas, kidney structure, cancellous bone), angular tube current modulation, kernel cut-off; skull no longer cut off (scan length rounded up); big regions fit in memory; detail on the GPU (export 24 s). |
 | [2026-12-10](2026-12-10.md) | Day 1: LivMach revived. Z-Anatomy → 40-structure watertight body model (59 s rebuild); real-time viewer with GPU breathing/heartbeat; phantom mode with box selection; phantom export (19 s GPU / 23 s CPU); Slicer/Weasis ground truth; contrast phases; **ctsim merged in with a new fast CT backend** (288-slice chest in 8 s GPU / 90 s CPU, all checks pass); **body monitor + 12-lead ECG DICOM export**; saved-export picker. |

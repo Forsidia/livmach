@@ -1,10 +1,12 @@
 """Body monitor: a bedside-monitor style window for the digital twin, driven by the viewer's simulation clock.
 
 Traces (sweep display with an erase gap, like a hospital monitor):
-  ECG lead II     livmach.ecg, R peak at the start of each cardiac cycle of the beating heart
-  Pleth (SpO2)    the arterial pulse wave of the viewer (livmach.motion.pulse_phase)
+  ECG lead II     livmach.ecg, R peaks at the beats of the circulation model (livmach.circulation)
+  ABP             arterial blood pressure: aortic pressure of the circulation model
+  Pleth (SpO2)    peripheral pulse: the aortic pressure wave, delayed by the pulse transit time to the finger
   Resp            the breathing phase that moves diaphragm and chest
-Numeric tiles: HR, SpO2, RR. New channels: add a Trace + Tile in BodyMonitor._channels().
+With the circulation model off (viewer checkbox) the old fixed waveforms of livmach.motion are used.
+Numeric tiles: HR, ABP (SYS/DIA and mean), SpO2, RR. New channels: add a Trace + Tile in BodyMonitor._channels().
 ECG export: choose leads and duration, writes a DICOM ECG waveform (livmach.ecg.write_ecg_dicom).
 """
 import os
@@ -14,9 +16,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import ROOT
 from .ecg import LEADS, leads
+from .circulation import REF_DBP, REF_SBP
 from .motion import pulse_phase, respiratory_phase
 
 BG = QtGui.QColor(8, 10, 12)
+PLETH_DELAY_S = 0.15        # pulse transit time aorta -> finger (photoplethysmograph)
 
 
 class Trace(QtWidgets.QWidget):
@@ -75,7 +79,7 @@ class Trace(QtWidgets.QWidget):
 class Tile(QtWidgets.QFrame):
     """Numeric parameter: label, big value, unit."""
 
-    def __init__(self, label, unit, color):
+    def __init__(self, label, unit, color, size=30):
         super().__init__()
         self.setStyleSheet(f"QFrame {{ background: rgb(8,10,12); border: 1px solid rgb(40,44,48); }}"
                            f"QLabel {{ color: {color}; border: none; }}")
@@ -89,7 +93,7 @@ class Tile(QtWidgets.QFrame):
         top.addWidget(self.unit)
         lay.addLayout(top)
         self.val = QtWidgets.QLabel("--")
-        f = self.val.font(); f.setPointSize(30); f.setBold(True); self.val.setFont(f)
+        f = self.val.font(); f.setPointSize(size); f.setBold(True); self.val.setFont(f)
         self.val.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         lay.addWidget(self.val)
         self.setMinimumWidth(150)
@@ -118,16 +122,19 @@ class BodyMonitor(QtWidgets.QWidget):
         for r in range(len(self.rows)):
             grid.setRowStretch(r, 1)
         grid.addWidget(self._export_panel(), len(self.rows), 0, 1, 2)
-        self.resize(1000, 520)
+        self.resize(1000, 660)
 
     def _channels(self):
         self.ecg = Trace("II  ECG", "#3cff5a", yrange=(-0.6, 1.5))
+        self.abp = Trace("ABP  mmHg", "#ff4a4a", yrange=(40, 160))
+        self.abp_tile = Tile("ABP", "mmHg", "#ff4a4a", size=20)
         self.pleth = Trace("Pleth  SpO2", "#38d6ff", yrange=(-0.1, 1.1))
         self.resp = Trace("Resp", "#ffe14a", sweep_s=12.0, fs=50, yrange=(-0.1, 1.1))
         self.hr_tile = Tile("HR", "bpm", "#3cff5a")
         self.spo2_tile = Tile("SpO2", "%", "#38d6ff")
         self.rr_tile = Tile("RR", "/min", "#ffe14a")
-        return [(self.ecg, self.hr_tile), (self.pleth, self.spo2_tile), (self.resp, self.rr_tile)]
+        return [(self.ecg, self.hr_tile), (self.abp, self.abp_tile), (self.pleth, self.spo2_tile),
+                (self.resp, self.rr_tile)]
 
     def _export_panel(self):
         box = QtWidgets.QGroupBox("ECG export (DICOM waveform)")
@@ -163,7 +170,7 @@ class BodyMonitor(QtWidgets.QWidget):
 
     # ---------------------------------------------------------------- live
     def tick(self, t, state):
-        """state: hr, rr, depth (0..3), heart_on, breath_on."""
+        """state: hr, rr, depth (0..3), heart_on, breath_on; circ: a CirculationDriver already advanced to t, or None."""
         self.state = state
         if not self.isVisible():
             self.t_last = t
@@ -176,16 +183,32 @@ class BodyMonitor(QtWidgets.QWidget):
         ts = np.arange(np.ceil(self.t_last * 250), np.floor(t * 250) + 1) / 250
         if len(ts):
             resp = np.array([respiratory_phase(x, rr) for x in ts]) * state["depth"] if state["breath_on"] else None
-            if state["heart_on"]:
+            circ = state.get("circ")
+            if state["heart_on"] and circ is not None:
+                self.ecg.push(ts, leads(circ.since_r(ts), circ.hr_bpm, resp)["II"])
+                self.abp.push(ts, circ.sample("P_SA", ts))
+                pl = (circ.sample("P_SA", ts - PLETH_DELAY_S) - REF_DBP) / (REF_SBP - REF_DBP)
+                self.pleth.push(ts, np.clip(pl, -0.1, 1.6) / 1.1)
+            elif state["heart_on"]:
                 self.ecg.push(ts, leads(ts, hr, resp)["II"])
-                self.pleth.push(ts, [pulse_phase(x, hr) for x in ts])
+                pw = np.array([pulse_phase(x, hr) for x in ts])
+                self.abp.push(ts, REF_DBP + (REF_SBP - REF_DBP) * pw)
+                self.pleth.push(ts, pw)
             else:                                                 # flat line (asystole is not modelled)
                 self.ecg.push(ts, np.zeros(len(ts)))
+                self.abp.push(ts, np.full(len(ts), np.nan))
                 self.pleth.push(ts, np.zeros(len(ts)))
         tr = np.arange(np.ceil(self.t_last * 50), np.floor(t * 50) + 1) / 50
         if len(tr):
             self.resp.push(tr, [respiratory_phase(x, rr) * state["depth"] if state["breath_on"] else 0.0 for x in tr])
         self.t_last = t
+        circ = state.get("circ")
+        v = circ.vitals() if (circ is not None and state["heart_on"]) else None
+        if v is not None:
+            hr = v["HR"]
+            self.abp_tile.set(f"{v['SBP']:.0f}/{v['DBP']:.0f} ({v['MAP']:.0f})")
+        else:
+            self.abp_tile.set("--")
         self.hr_tile.set(f"{hr:.0f}" if state["heart_on"] else "--")
         self.spo2_tile.set("98" if state["heart_on"] else "--")
         self.rr_tile.set(f"{rr:.0f}" if state["breath_on"] else "--")

@@ -37,7 +37,8 @@ The new one starts from a whole body and works inward.
 | **Phantom mode** | drag a box over any region, choose voxel size, breathing and cardiac phase and **iodinated contrast** (arterial / portal venous), and export |
 | **Phantom export** | XCIST voxel phantom (usable with [XCIST](https://github.com/xcist/main) directly), ground-truth CT volume and organ segmentation for **3D Slicer**, DICOM for **Weasis** or any DICOM viewer |
 | **CT simulation** | bundled [`ctsim/`](ctsim/README.md): polychromatic X-ray physics, bowtie, detector, quantum and electronic noise, beam-hardening correction, FBP; a 288-slice chest in **8 s on the GPU**, 90 s on the CPU; XCIST as an optional, slower backend |
-| **Body monitor** | bedside-monitor window: ECG (lead II), SpO2 pleth, respiration, HR / SpO2 / RR, in sync with the 3D heart and lungs; **12-lead ECG export as DICOM** for any duration |
+| **Circulation** | 0D model of the heart (four chambers, valves) and the systemic and pulmonary circuits: 118/73 mmHg, 5.1 L/min at rest; it drives the 3D heartbeat, the arterial pulse and the monitor; heart rate, contractility and vascular resistance are adjustable |
+| **Body monitor** | bedside-monitor window: ECG (lead II), arterial pressure, SpO2 pleth, respiration, HR / ABP / SpO2 / RR, in sync with the 3D heart and lungs; **12-lead ECG export as DICOM** for any duration |
 | **X-ray preview** | instant AP / lateral radiograph of the body or the chosen region |
 | **Fast** | the full model rebuilds from the source atlas in ~1 min; a 1 mm chest phantom (385 M sub-voxels) exports in ~20 s on an NVIDIA GPU, ~23 s on the CPU alone |
 
@@ -102,11 +103,13 @@ Waveform Storage for longer recordings (int16, 2.5 µV/LSB, 250–1000 Hz). Weas
   tissue, density, CT number and volume.
 * **Labels on hover** (checkbox, off by default): names the individual Z-Anatomy structure under the mouse,
   e.g. *Femur (right)*. One CPU ray cast per mouse move, no label objects in the scene and no extra rendering.
-* **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale. Motion is applied
-  in a vertex shader, so the GPU moves the vertices and each frame only updates three numbers per organ.
-* **Body monitor** (button in the Simulation tab, opens its own window): ECG lead II, pleth, respiration
-  and HR / SpO2 / RR, driven by the same clock as the 3D motion: the R wave comes just before each
-  contraction. *Export ECG DICOM* writes 12-lead or lead II, any duration from 1 s to 10 min.
+* **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale; *Circulation model*
+  (on by default) with contractility and vascular resistance, and the live ABP, stroke volume and cardiac
+  output. The heart contracts with the model's left-ventricular volume and the arteries widen with its aortic
+  pressure, so a weaker heart visibly moves less. Motion is applied in a vertex shader, so the GPU moves the vertices and each frame only updates three numbers per organ.
+* **Body monitor** (button in the Simulation tab, opens its own window): ECG lead II, arterial pressure
+  (ABP), pleth, respiration and HR / ABP / SpO2 / RR, driven by the same clock as the 3D motion: the R waves are
+  the circulation model's beats and come just before each contraction. *Export ECG DICOM* writes 12-lead or lead II, any duration from 1 s to 10 min.
   The ECG is a heart-vector model projected on the 12 leads, so the leads are mutually consistent.
 * **Phantom:** the yellow box is the scan region (drag it, type centre and size, or pick a preset). Settings
   are voxel size, supersampling, breathing and cardiac phase, and contrast phase and dose.
@@ -163,7 +166,7 @@ Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids �
 | `livmach/motion.py` | breathing and heartbeat displacement fields and waveforms |
 | `livmach/raster.py`, `livmach/voxel.py` | winding-number rasterisation (CUDA / Numba / NumPy, identical results), tissue layers |
 | `livmach/export_ctsim.py`, `livmach/xcist_io.py`, `livmach/imaging_io.py` | phantom, NRRD, segmentation and DICOM writers |
-| `livmach/circulation.py` | 0D circulation: elastance ventricles, systemic and pulmonary Windkessels, valves (not yet driving the viewer) |
+| `livmach/circulation.py` | 0D circulation: elastance ventricles and atria, systemic and pulmonary Windkessels, valves; `CirculationDriver` runs it on the viewer clock |
 | `livmach/ecg.py`, `livmach/monitor.py` | heart-vector ECG model, DICOM ECG writer, body monitor window |
 | `livmach/ctscan.py` | runs the bundled ctsim on an export |
 | `livmach/labels.py` | hover labels: structure name per viewer triangle, ray picking on the moving body |
@@ -184,6 +187,8 @@ cortical shell over spongiosa. Tests: `.venv/bin/python -m pytest tests/`.
   simpler noise model than XCIST. Bone reads about 50 HU low after water beam-hardening correction, as on
   a real scanner without bone correction.
 * The ECG is a normal sinus rhythm at a fixed rate. No arrhythmias yet, and no heart-rate variability.
+* Circulation: no baroreflex yet, so blood pressure rises with heart rate; breathing does not yet affect it
+  (roadmap C4–C8). SpO2 is still a fixed 98 % (C7). The ECG DICOM export uses the fixed-rate model.
 * Uniform fat layer, no CSF around the brain, no marrow cavity in the long bones.
 * Motion is a smooth global model, not a biomechanical simulation. Picking and the X-ray preview use the
   rest pose without contrast.

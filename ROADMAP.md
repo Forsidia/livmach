@@ -263,8 +263,8 @@ one lane.
 
 | Step | Work | Done when |
 |---|---|---|
-| C1b | Atria (elastance with late-diastolic activation, PR delay from the ECG model) | A wave on the atrial pressure, LV volume has a late-diastolic bump |
-| C3 | Viewer drives `c(t)` from LV volume and `a(t)` from aortic pressure (old waveforms kept as a fallback switch); monitor gets an ABP trace and SYS/DIA (MAP) tile; HR / contractility / resistance sliders | Changing HR or resistance moves the 3D heart, the pulse and ABP consistently |
+| C1b ✅ | Atria (elastance with late-diastolic activation, PR delay from the ECG model) | A wave on the atrial pressure, LV volume has a late-diastolic bump |
+| C3 ✅ | Viewer drives `c(t)` from LV volume and `a(t)` from aortic pressure (old waveforms kept as a fallback switch); monitor gets an ABP trace and SYS/DIA (MAP) tile; HR / contractility / resistance sliders | Changing HR or resistance moves the 3D heart, the pulse and ABP consistently |
 | C4 | `livmach/respiration.py`: muscle-pressure waveform → lung volume through compliance and resistance; `r(t)` from lung volume | Tidal volume ~500 ml at 15 / min; RR and depth sliders still work |
 | C5 | Pleural pressure applied to the thoracic compartments (heart, pulmonary vessels, thoracic veins) | Stroke volume varies 5–15 % with breathing; pleth shows it |
 | C6 | One beat clock: R-wave times from the circulation, RSA (HR up on inspiration), `ecg.py` takes beat times | ECG DICOM export shows beat-to-beat RR variation in sync with respiration |
