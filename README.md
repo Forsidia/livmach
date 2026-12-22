@@ -69,6 +69,7 @@ exports.
 
 ```bash
 python -m livmach info                         # organs, tissues, volumes, triangle counts
+python -m livmach circulation --hr 72          # 0D circulation model: Wiggers diagram, CSV, haemodynamics
 python -m livmach xray --view AP               # X-ray preview PNG
 python -m livmach export-ctsim --name chest --around lung_left,lung_right
 python -m livmach export-ctsim --name heart_cta --around heart --contrast arterial
@@ -162,6 +163,7 @@ Z-Anatomy FBX ──Blender──► organ meshes ──► watertight solids �
 | `livmach/motion.py` | breathing and heartbeat displacement fields and waveforms |
 | `livmach/raster.py`, `livmach/voxel.py` | winding-number rasterisation (CUDA / Numba / NumPy, identical results), tissue layers |
 | `livmach/export_ctsim.py`, `livmach/xcist_io.py`, `livmach/imaging_io.py` | phantom, NRRD, segmentation and DICOM writers |
+| `livmach/circulation.py` | 0D circulation: elastance ventricles, systemic and pulmonary Windkessels, valves (not yet driving the viewer) |
 | `livmach/ecg.py`, `livmach/monitor.py` | heart-vector ECG model, DICOM ECG writer, body monitor window |
 | `livmach/ctscan.py` | runs the bundled ctsim on an export |
 | `livmach/labels.py` | hover labels: structure name per viewer triangle, ray picking on the moving body |

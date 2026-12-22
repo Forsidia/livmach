@@ -235,7 +235,7 @@ one lane.
 
 ### Start today
 
-**C1 — 0D circulation core** (`livmach/circulation.py`, `tests/test_circulation.py`)
+**C1 — 0D circulation core** ✅ 2026-12-22 (`livmach/circulation.py`, `tests/test_circulation.py`)
 1. `CirculationParams` (dataclass, resting adult defaults) and a state vector of volumes: LV, RV,
    systemic arteries, systemic veins, pulmonary arteries, pulmonary veins. Atria come in C1b.
 2. Ventricles as time-varying elastance `E(t) = Emin + (Emax − Emin)·e(t)`, with `e(t)` a normalised
@@ -246,7 +246,7 @@ one lane.
 4. Tests (after a 10 s warm-up): total volume conserved to < 0.1 %, CO 4.5–5.5 L/min, aortic 110–130 /
    70–90 mmHg, LV EDV 100–140 ml / ESV 40–60 ml, faster than real time.
 
-**C2 — check it visually** (`python -m livmach circulation --seconds 10 --out output/circulation/`)
+**C2 — check it visually** ✅ 2026-12-22 (`python -m livmach circulation --seconds 10 --out output/circulation/`)
 * A CLI subcommand that writes a Wiggers diagram PNG (aortic, LV and atrial pressure, LV volume, ECG lead II
   on the same time axis) and a CSV, to tune the parameters by eye against a textbook Wiggers diagram.
 

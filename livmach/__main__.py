@@ -49,6 +49,10 @@ def main(argv=None):
     p.add_argument("--backend", choices=["fast", "xcist"], default=None,
                    help="fast: GPU/CPU, seconds (default); xcist: XCIST/gecatsim, CPU, minutes to hours")
     p.add_argument("--seed", type=int, default=None, help="noise seed")
+    p = sub.add_parser("circulation", help="run the 0D circulation model; Wiggers diagram, CSV, summary")
+    p.add_argument("--seconds", type=float, default=15.0)
+    p.add_argument("--hr", type=float, default=72.0, help="heart rate, bpm (default 72)")
+    p.add_argument("--out", default=None, help="output folder (default output/circulation/hr<HR>)")
     a = ap.parse_args(argv)
 
     keys = set(a.organs.split(",")) if getattr(a, "organs", None) else None
@@ -63,6 +67,15 @@ def main(argv=None):
         from .voxel import build_atlas
         build(keys)
         build_atlas(h=a.atlas_mm)
+    if a.cmd == "circulation":
+        from .circulation import Circulation, CirculationParams, write_report
+        res = Circulation(CirculationParams(hr_bpm=a.hr)).run(a.seconds, every=2)
+        out = a.out or os.path.join("output", "circulation", f"hr{a.hr:.0f}")
+        png, csv, js, s = write_report(res, out)
+        for k, v in s.items():
+            print(f"  {k:10s} {v:9.2f}")
+        print(f"[circulation] {png}\n[circulation] {csv}\n[circulation] {js}")
+        return
     if a.cmd == "view":
         from .viewer import run
         run()
