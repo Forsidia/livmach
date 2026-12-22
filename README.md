@@ -186,7 +186,7 @@ cortical shell over spongiosa. Tests: `.venv/bin/python -m pytest tests/`.
 * Motion is a smooth global model, not a biomechanical simulation. Picking and the X-ray preview use the
   rest pose without contrast.
 
-Progress and open issues: [devlog/](devlog/README.md).
+Progress and open issues: [devlog/](devlog/README.md). What comes next: [ROADMAP.md](ROADMAP.md).
 
 ## Attribution and licence
 
