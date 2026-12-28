@@ -32,13 +32,14 @@ The new one starts from a whole body and works inward.
 
 | | |
 |---|---|
-| **Digital twin** | 44 structures from the open [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas, each a watertight solid with a tissue material (density and ICRU 46 elemental composition) |
+| **Digital twin** | 50 structures from the open [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) atlas, each a watertight solid with a tissue material (density and ICRU 46 elemental composition) |
 | **Simulation mode** | real-time 3D viewer with breathing (diaphragm, chest wall, abdominal organs) and heartbeat (cardiac contraction, arterial pulse), animated on the GPU |
 | **Phantom mode** | drag a box over any region, choose voxel size, breathing and cardiac phase and **iodinated contrast** (arterial / portal venous), and export |
 | **Phantom export** | XCIST voxel phantom (usable with [XCIST](https://github.com/xcist/main) directly), ground-truth CT volume and organ segmentation for **3D Slicer**, DICOM for **Weasis** or any DICOM viewer |
 | **CT simulation** | bundled [`ctsim/`](ctsim/README.md): polychromatic X-ray physics, bowtie, detector, quantum and electronic noise, beam-hardening correction, FBP; a 288-slice chest in **8 s on the GPU**, 90 s on the CPU; XCIST as an optional, slower backend |
 | **Circulation** | 0D model of the heart (four chambers, valves) and the systemic and pulmonary circuits: 118/73 mmHg, 5.1 L/min at rest; it drives the 3D heartbeat, the arterial pulse and the monitor; heart rate, contractility and vascular resistance are adjustable |
 | **Body monitor** | bedside-monitor window: ECG (lead II), arterial pressure, SpO2 pleth, respiration, HR / ABP / SpO2 / RR, in sync with the 3D heart and lungs; **12-lead ECG export as DICOM** for any duration |
+| **Face, teeth and gums** | head built at 0.6 mm with eyelid and lip openings, so the eyes and teeth show through the skin; 28 teeth (FDI-labelled), separate maxilla and mandible, and **procedural gingiva** (margin, papillae, sulcus, attached gingiva, mucogingival junction; [docs/gingiva.md](docs/gingiva.md)); a **jaw-opening** control turns the mandible, lower teeth, gums and lower face about the condyles, in the viewer and in exports |
 | **X-ray preview** | instant AP / lateral radiograph of the body or the chosen region |
 | **Fast** | the full model rebuilds from the source atlas in ~1 min; a 1 mm chest phantom (385 M sub-voxels) exports in ~20 s on an NVIDIA GPU, ~23 s on the CPU alone |
 
@@ -48,6 +49,11 @@ The new one starts from a whole body and works inward.
 </p>
 
 ![Simulated contrast CT of the chest (top) against ground truth (bottom)](docs/images/ct_scan_fast.png)
+
+![Face view with the lips parted; the jaw opened; the Head & teeth view](docs/images/face_teeth_jaw.png)
+
+*Face view with the lips parted; the same face with the jaw opened; the Head & teeth view (skull, jaws, teeth,
+procedural gingiva, eyes).*
 
 ## Quick start (Ubuntu, Python 3.12)
 
