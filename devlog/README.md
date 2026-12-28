@@ -31,4 +31,6 @@ the current status.
 * **#9** ~~Face of the body surface is a 2 mm / 6 mm-closed envelope~~: resolved, head at 0.6 mm with eyelid and lip
   openings. Left: the inside of the mouth is plain skin (no tongue), and there is no face-scan export yet
   ([2026-12-28](2026-12-28.md)).
+* **#10** Jaw opening: lower gingiva / mucosa float off the mandible when the jaw rotates ([2026-12-28](2026-12-28.md)).
+* **#11** View buttons (Front/Back/Left/Right) reset to whole-body framing inside region views ([2026-12-28](2026-12-28.md)).
 * **#5** Fast backend noise is about 0.6 × XCIST's at matched settings (simpler detector noise model).
