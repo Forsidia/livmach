@@ -42,11 +42,25 @@ def _smooth(x):
 
 
 def _load(extract_dir, key):
+    """Source surface of an organ, every part closed and outward-facing (the mirrored left-side objects have
+    inverted winding, which the winding raster reads as empty)."""
     p = os.path.join(extract_dir, key + ".npz")
     if not os.path.exists(p):
         return None
+    from .dental import _oriented
     d = np.load(p)
-    return d["verts"].astype(np.float64), d["faces"].astype(np.int64)
+    V, F, part = d["verts"].astype(np.float64), d["faces"].astype(np.int64), d["part"]
+    if key.startswith("gingiva"):                   # generated, closed and oriented (parts are surface regions)
+        return V, F
+    Vs, Fs, n = [], [], 0
+    for i in np.unique(part):
+        f = F[part == i]
+        u, inv = np.unique(f, return_inverse=True)
+        v, f = _oriented(V[u], inv.reshape(-1, 3))
+        Vs.append(v)
+        Fs.append(f + n)
+        n += len(v)
+    return np.concatenate(Vs), np.concatenate(Fs)
 
 
 # ---------------------------------------------------------------------------- landmarks
@@ -128,7 +142,7 @@ def _carve_eyes(mask, lo, h, eyes):
     return carved
 
 
-def _carve_mouth(mask, lo, h, m, dental):
+def _carve_mouth(mask, lo, h, m, dental, teeth):
     """Lips parted along the fissure, down to the teeth; vestibule on the facial side of teeth and gums."""
     nz, ny, nx = mask.shape
     x = lo[0] + np.arange(nx) * h
@@ -159,17 +173,20 @@ def _carve_mouth(mask, lo, h, m, dental):
     # oral cavity proper: inside the arch (lingual of the teeth seen from its centre), from the tongue dorsum just
     # below the occlusal plane up toward the palate, back to behind the last molars. When the jaw opens its floor
     # (the tongue) goes with the mandible and the roof stays: the open mouth shows palate, tongue and fauces.
-    r_any = rmin.min(0)                                            # (nb,) innermost tooth/gum in each direction
+    # inside the arch = convex hull of the teeth seen from above (extended CAVITY_BACK_MM past the last molars):
+    # robust where a polar bound was capped by any tooth fragment set inward and left solid panels
+    from skimage.morphology import convex_hull_image
+    proj = teeth.any(0)                                            # (ny, nx)
+    back = int(round(CAVITY_BACK_MM / h))
+    ext = proj.copy()
+    ext[back:] |= proj[:-back]
+    hull = convex_hull_image(ext)
     Y = y[None, :, None]
     zs = m["z_f"] + m["slope"] * (np.clip(Y, m["y_inc"], m["y_mol"]) - m["y_inc"])
     Zg = z[:, None, None]
-    band = (Zg > zs - CAVITY_BELOW_MM) & (Zg < zs + CAVITY_ABOVE_MM) & (Y < m["y_mol"] + CAVITY_BACK_MM)
-    bz, by_, bx = np.nonzero(band & ~dental[:, :, :] & np.ones((1, 1, nx), bool))
-    rr = np.hypot(x[bx], y[by_] - cy)
-    lim = r_any[ang(x[bx], y[by_])]
-    inner = (rr < lim - 0.5) & (lim < 1e5)
-    cav = np.zeros_like(mask)
-    cav[bz[inner], by_[inner], bx[inner]] = True
+    band = (Zg > zs - CAVITY_BELOW_MM) & (Zg < zs + CAVITY_ABOVE_MM)
+    cav_mask = band & hull[None] & ~dental
+    cav = cav_mask
     # and the teeth and gums themselves (their own organs fill them): otherwise the skin traces every tooth and
     # the traces of touching upper and lower teeth are joined, stretching into curtains when the jaw opens
     cut = tunnel | vest | cav | dental
@@ -195,12 +212,16 @@ def head_solid(V, F, lo, shape, h, z_seam, coarse_at, marks, extract_dir, log=pr
         stats["eye_carved_mm3"] = round(_carve_eyes(solid, lo, h, marks["eyes"]) * h ** 3, 1)
     if "mouth" in marks:
         m = marks["mouth"]
+        teeth = np.zeros(shape, bool)
         dental = np.zeros(shape, bool)
         for k in ("teeth_upper", "teeth_lower", "gingiva_upper", "gingiva_lower"):
             s = _load(extract_dir, k)
             if s is not None:
-                dental |= _fill_closed(*s, lo, h, shape)
-        stats["mouth_carved_mm3"] = round(_carve_mouth(solid, lo, h, m, dental) * h ** 3, 1)
+                f = _fill_closed(*s, lo, h, shape)
+                dental |= f
+                if k.startswith("teeth"):
+                    teeth |= f
+        stats["mouth_carved_mm3"] = round(_carve_mouth(solid, lo, h, m, dental, teeth) * h ** 3, 1)
     return solid, stats
 
 
