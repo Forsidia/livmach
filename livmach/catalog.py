@@ -15,6 +15,8 @@ Build parameters:
   order    - paint order when solids overlap in a voxel atlas (higher wins)
   shell_mm - bones only: cortical shell thickness; the interior becomes spongiosa
   view_tris - triangle budget of the viewer mesh
+  trim     - "crest:<arch>": remove bone above the healthy alveolar crest (livmach.dental.crest_trim)
+  procedural - generated from other organs instead of Z-Anatomy objects (e.g. "gingiva:upper")
   fill     - "part": each source object is a closed solid of its own (bones, vessel segments, lobes);
              "union": the objects only together enclose the organ (brain gyri, heart chambers, skin patches)
 """
@@ -47,6 +49,7 @@ SYSTEMS = {
     "veins": ("Veins", 1.0),
     "digestive": ("Digestive", 1.0),
     "urinary": ("Urinary & endocrine", 1.0),
+    "dental": ("Teeth & gums", 1.0),
 }
 
 ART = (0.86, 0.14, 0.14)
@@ -55,10 +58,11 @@ BONE = (0.93, 0.90, 0.80)
 
 
 def _o(key, name, system, tissue, file, color, names=(), under=(), exclude=(), voxel_mm=0.75, close_mm=0.0,
-       order=50, shell_mm=None, view_tris=20_000, fill="part"):
+       order=50, shell_mm=None, view_tris=20_000, fill="part", procedural=None, ct_tris=None, trim=None):
     return dict(key=key, name=name, system=system, tissue=tissue, file=file, color=color,
                 names=list(names), under=list(under), exclude=list(exclude), voxel_mm=voxel_mm,
-                close_mm=close_mm, order=order, shell_mm=shell_mm, view_tris=view_tris, fill=fill)
+                close_mm=close_mm, order=order, shell_mm=shell_mm, view_tris=view_tris, fill=fill,
+                procedural=procedural, ct_tris=ct_tris, trim=trim)
 
 
 V, C, S, L, N, R = ("VisceralSystem100", "CardioVascular41", "SkeletalSystem100", "LymphoidOrgans100",
@@ -67,13 +71,18 @@ V, C, S, L, N, R = ("VisceralSystem100", "CardioVascular41", "SkeletalSystem100"
 ORGANS = [
     # ---------------------------------------------------------------- body surface (skin patches -> envelope)
     _o("body", "Body (skin envelope)", "body", "muscle", R, (0.96, 0.80, 0.69),
-       under=[r".*"], exclude=[r"Hair", r"Nail"], voxel_mm=2.0, close_mm=6.0, order=0, view_tris=60_000,
-       fill="union"),
+       under=[r".*"], exclude=[r"Hair", r"Nail"], voxel_mm=2.0, close_mm=6.0, order=0, view_tris=200_000,
+       fill="union", ct_tris=600_000),          # head and face rebuilt finer (livmach.face)
 
     # ---------------------------------------------------------------- skeleton
-    _o("skull", "Skull & mandible", "skeleton", "cortical_bone", S, BONE,
-       under=[r"Cranium\.g", r"Extracranial bones of head\.g", r"Teeth\.g"], voxel_mm=0.6, order=90,
-       shell_mm=1.5, view_tris=60_000),
+    _o("skull", "Skull", "skeleton", "cortical_bone", S, BONE,
+       under=[r"Cranium\.g", r"Extracranial bones of head\.g"], exclude=[r"^Maxilla\.[lr]$", r"^Mandible$"],
+       voxel_mm=0.6, order=90, shell_mm=1.5, view_tris=50_000),
+    # jaws apart from the skull (dental lane D2): the gingiva and the teeth are built against them
+    _o("maxilla", "Maxillae", "skeleton", "cortical_bone", S, BONE, names=[r"Maxilla\.[lr]"], voxel_mm=0.4,
+       order=90, shell_mm=1.5, view_tris=15_000, trim="crest:upper"),
+    _o("mandible", "Mandible", "skeleton", "cortical_bone", S, BONE, names=[r"Mandible"], voxel_mm=0.4,
+       order=90, shell_mm=1.5, view_tris=20_000, trim="crest:lower"),
     _o("spine", "Vertebral column", "skeleton", "cortical_bone", S, BONE,
        under=[r"Vertebral column\.g"], voxel_mm=0.6, order=90, shell_mm=1.0, view_tris=60_000),
     _o("ribcage", "Ribs & sternum", "skeleton", "cortical_bone", S, BONE,
@@ -196,6 +205,22 @@ ORGANS = [
        names=[r"Suprarenal gland\.[lr]"], voxel_mm=0.5, order=57, view_tris=4_000),
     _o("thyroid", "Thyroid gland", "urinary", "thyroid", V, (0.70, 0.35, 0.50), names=[r"Thyroid gland"],
        voxel_mm=0.5, order=57, view_tris=4_000),
+]
+
+# ---------------------------------------------------------------- teeth & gums (dental lane D1, D2; gingiva G1-G4)
+# Teeth: 28 Z-Anatomy teeth (no third molars), one solid each, FDI numbers from the object names
+# (livmach.dental.fdi). Dentin for the whole tooth until the layers of D3 (enamel, pulp, PDL).
+# Gingiva: procedural (livmach.dental.build_arch) from the teeth and the jaw bone, not from Z-Anatomy's
+# "Gingiva" object (a denture-like block); order above the jaws so supracrestal source bone becomes soft tissue.
+ORGANS += [
+    _o("teeth_upper", "Maxillary teeth", "dental", "dentin", S, (0.96, 0.94, 0.86), under=[r"Teeth\.g"],
+       exclude=[r"^Lower "], voxel_mm=0.2, order=95, view_tris=40_000),
+    _o("teeth_lower", "Mandibular teeth", "dental", "dentin", S, (0.96, 0.94, 0.86), under=[r"Teeth\.g"],
+       exclude=[r"^Upper "], voxel_mm=0.2, order=95, view_tris=40_000),
+    _o("gingiva_upper", "Maxillary gingiva", "dental", "skin", None, (0.90, 0.50, 0.55), order=92,
+       view_tris=60_000, ct_tris=400_000, procedural="gingiva:upper"),
+    _o("gingiva_lower", "Mandibular gingiva", "dental", "skin", None, (0.90, 0.50, 0.55), order=92,
+       view_tris=60_000, ct_tris=400_000, procedural="gingiva:lower"),
 ]
 
 BY_KEY = {o["key"]: o for o in ORGANS}

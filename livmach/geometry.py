@@ -135,6 +135,32 @@ def mask_to_mesh(mask, origin, h, sigma=0.7):
     return v.astype(np.float32), fc
 
 
+def field_to_mesh(field, origin, h, level=0.0):
+    """Closed surface {field = level} of a scalar field on the grid (inside where field < level, e.g. a signed
+    distance or a max of constraints), outward-facing. The grid border must be outside. (verts, faces)."""
+    from skimage.measure import marching_cubes
+    if not (field < level).any():
+        return np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32)
+    f = np.pad(-np.asarray(field, np.float32), 1, constant_values=-abs(float(field.max())) - 1.0)
+    f[f == -level] = -level - 1e-4 * h                 # values exactly on the level make degenerate cells
+    v, fc, _, _ = marching_cubes(f, -level)
+    v = (v[:, ::-1] - 1) * h + origin
+    fc = fc.astype(np.int32)
+    if signed_volume(v, fc) < 0:
+        fc = fc[:, ::-1].copy()
+    return v.astype(np.float32), fc
+
+
+def drop_small_components(V, F, min_faces):
+    """Mesh without the connected components of fewer than min_faces triangles (vertices compacted)."""
+    comp = components(F, len(V))
+    ids, cnt = np.unique(comp, return_counts=True)
+    keep = np.isin(comp, ids[cnt >= min_faces])
+    F = F[keep]
+    used, inv = np.unique(F, return_inverse=True)
+    return V[used], inv.reshape(-1, 3).astype(np.int32), keep
+
+
 def decimate(verts, faces, target_tris):
     """Quadric decimation to about target_tris triangles (no-op if already below)."""
     if len(faces) <= target_tris:
@@ -146,12 +172,13 @@ def decimate(verts, faces, target_tris):
 
 
 # ---------------------------------------------------------------------------- mesh -> inside mask (exact)
-def winding_raster(verts, faces, origin, h, shape, max_pairs=20_000_000):
+def winding_raster(verts, faces, origin, h, shape, max_pairs=20_000_000, counts=False):
     """Inside mask [z,y,x] of closed, outward-oriented meshes, sampled at voxel centres origin + i*h.
 
     For each (x,y) column, every triangle crossing it is a +1 (entering, normal facing -z) or -1 (leaving)
     step of the winding number along +z; inside where the winding number is > 0. Overlapping closed
-    meshes therefore combine as a union, and the grid may cut through a mesh anywhere (region crops)."""
+    meshes therefore combine as a union, and the grid may cut through a mesh anywhere (region crops).
+    counts=True returns the winding numbers themselves (int16): 0/1 only for a clean closed surface."""
     nz, ny, nx = shape
     o = np.asarray(origin, np.float64)
     T = verts[faces].astype(np.float64)
@@ -200,4 +227,6 @@ def winding_raster(verts, faces, origin, h, shape, max_pairs=20_000_000):
             np.add.at(diff, (cy[sel], cx[sel], kz[sel]), sg[ti[sel]])
         s = e
     w = np.cumsum(diff[:, :, :nz], axis=2, dtype=np.int16)
+    if counts:
+        return np.ascontiguousarray(w.transpose(2, 0, 1))
     return np.ascontiguousarray((w > 0).transpose(2, 0, 1))

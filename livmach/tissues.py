@@ -36,6 +36,10 @@ TISSUES = {
     "feces":        (1.04,   30,    {1: 10.0, 6: 22.2, 7: 2.2, 8: 64.4, 11: 0.1, 15: 0.2, 16: 0.3, 17: 0.1, 19: 0.5}),  # ICRP 110 colon contents (approx.)
     "marrow":       (1.03,   10,    {1: 10.5, 6: 41.4, 7: 3.4, 8: 43.9, 15: 0.1, 16: 0.2, 17: 0.2, 19: 0.2, 26: 0.1}),  # ICRU 46 red marrow
     "eye_lens":     (1.07,   80,    {1: 9.6, 6: 19.5, 7: 5.7, 8: 64.6, 11: 0.1, 15: 0.1, 16: 0.3, 17: 0.1}),  # ICRU 46 eye lens
+    # dental hard tissues: the same constituent-derived approximations as ctsim's tooth_enamel / tooth_dentin
+    # materials (ctsim/phantom/materials); nominal HU as in ctsim/ctsim/build_dental.py
+    "enamel":       (2.95,   2100,  {1: 0.60, 6: 0.50, 7: 0.16, 8: 42.68, 15: 17.76, 20: 38.30}),
+    "dentin":       (2.14,   1500,  {1: 2.66, 6: 10.00, 7: 3.20, 8: 43.27, 15: 12.95, 20: 27.92}),
 }
 
 NAMES = list(TISSUES)

@@ -101,6 +101,11 @@ Waveform Storage for longer recordings (int16, 2.5 µV/LSB, 250–1000 Hz). Weas
 
 * **Systems and organs:** show or hide anything, set opacity per system, click a structure to see its name,
   tissue, density, CT number and volume.
+* **Region views:** *Whole body*, *Head & teeth*, *Thorax* or *Abdomen* shows just that region and frames it;
+  the checkboxes follow, so any structure can be added back.
+* **Face and jaw:** the head is built at 0.6 mm, with eyelid and lip openings, so the eyes and teeth show through the
+  skin (*Face* view). The *Jaw opening* slider turns the mandible, lower teeth, gums and lower face about the
+  condyles; exports use the same opening.
 * **Labels on hover** (checkbox, off by default): names the individual Z-Anatomy structure under the mouse,
   e.g. *Femur (right)*. One CPU ray cast per mouse move, no label objects in the scene and no extra rendering.
 * **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale; *Circulation model*

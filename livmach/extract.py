@@ -9,7 +9,7 @@ from .catalog import ORGANS
 
 
 def extract(keys=None, log=print):
-    organs = [o for o in ORGANS if keys is None or o["key"] in keys]
+    organs = [o for o in ORGANS if (keys is None or o["key"] in keys) and o["file"]]   # procedural: built later
     if not os.path.exists(BLENDER):
         raise FileNotFoundError(f"Blender not found at {BLENDER} (set LIVMACH_BLENDER)")
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:

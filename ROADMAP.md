@@ -250,7 +250,7 @@ one lane.
 * A CLI subcommand that writes a Wiggers diagram PNG (aortic, LV and atrial pressure, LV volume, ECG lead II
   on the same time axis) and a CSV, to tune the parameters by eye against a textbook Wiggers diagram.
 
-**D1 — teeth out of the skull** (`livmach/catalog.py`, `livmach/tissues.py`)
+**D1 — teeth out of the skull** ✅ 2026-12-28 (`livmach/catalog.py`, `livmach/tissues.py`, `livmach/dental.py`)
 1. List the tooth objects: `tools/blender_inspect.py` on `SkeletalSystem100.fbx`, filtered on `Teeth.g`. Note
    their names, whether each tooth is one closed mesh, and whether there are separate enamel or pulp meshes.
 2. A new system **Dental** (`dental`) and organ `teeth` (`under=[r"Teeth\.g"]`, fine `voxel_mm` ~0.3); drop
@@ -282,7 +282,10 @@ one lane.
 
 | Step | Work | Done when |
 |---|---|---|
-| D2 | 32 teeth as separate structures with FDI numbers (from object names or by position on the arch); maxilla / mandible split; hover label shows "Tooth 36" | Every FDI number maps to exactly one tooth; test on the mapping |
+| D2 ✅ | 32 teeth as separate structures with FDI numbers (from object names or by position on the arch); maxilla / mandible split; hover label shows "Tooth 36" | Every FDI number maps to exactly one tooth; test on the mapping |
+| G1–G4 ✅ | Procedural gingiva (`livmach/dental.py`, `docs/gingiva.md`): free / attached / interdental gingiva, sulcus, MGJ, alveolar mucosa from the teeth and jaws; CEJ from Wheeler; jaws trimmed to the healthy crest; parameters; validation + OBJ export (`livmach dental`) | Watertight, one component, no self-intersection, margins within 0.3 mm of target ✅ |
+| F1 ◐ | Face: the face region of the body surface at ~0.5 mm (not the 2 mm / 6 mm-closed envelope), eye surfaces (sclera, cornea, iris), lips parted so the teeth show; face-scan export (textured-ready OBJ / PLY) in the same frame as the intraoral scan (teeth + gingiva) and the CBCT | Face scan, IOS and CBCT ground truth of one subject align to < 0.5 mm |
+| D2b | Tooth spacing: separate the crowded Z-Anatomy teeth at the cervix (contacts back to the incisal / middle third) so papillae reach ~3–5 mm and an interdental septum fits (devlog #8) | Papilla heights within literature ranges; septum ≥ 0.5 mm at the crest |
 | D3 | Tooth layers in `detail.py`: enamel crown, dentin, pulp + canals, PDL space, lamina dura | 0.2 mm export shows enamel > dentin > bone, pulp and PDL visible |
 | D4 | `ctsim/ctsim/conebeam.py`: GPU cone-beam projector (flat panel, circular orbit) + FDK, CPU fallback; tested on an analytic sphere / Shepp-Logan phantom | Reconstruction error within a set tolerance; full jaw in seconds on the GPU |
 | D5 | CBCT physics: spectra ~90 kVp, CsI panel, scatter kernel, heel effect, truncation; `configs/*_cbct.cfg`; `backend: "cbct"` in `livmach scan` | Metal makes streaks, truncation gives the cupping seen in real CBCT |

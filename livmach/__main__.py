@@ -9,6 +9,7 @@
     python -m livmach export-ctsim --name chest --around lung_left,lung_right [--contrast arterial]
     python -m livmach scan output/ctsim/chest/ctsim_config.json [--quick] [--backend fast|xcist]
     python -m livmach info                  organs, volumes, triangle counts
+    python -m livmach dental                gingiva: generate, validate, render, export OBJ (output/dental/)
 """
 import argparse
 import os
@@ -53,6 +54,13 @@ def main(argv=None):
     p.add_argument("--seconds", type=float, default=15.0)
     p.add_argument("--hr", type=float, default=72.0, help="heart rate, bpm (default 72)")
     p.add_argument("--out", default=None, help="output folder (default output/circulation/hr<HR>)")
+    p = sub.add_parser("dental", help="generate, validate and render the gingiva (output/dental/<name>/)")
+    p.add_argument("--name", default="gingiva")
+    p.add_argument("--h", type=float, default=0.125, help="grid spacing, mm (default 0.125)")
+    p.add_argument("--arch", choices=["upper", "lower", "both"], default="both")
+    p.add_argument("--set", action="append", default=[], metavar="PARAM=VALUE",
+                   help="anatomical parameter (livmach.dental.GingivaParams), e.g. --set thickness_scale=1.3")
+    p.add_argument("--no-render", action="store_true")
     a = ap.parse_args(argv)
 
     keys = set(a.organs.split(",")) if getattr(a, "organs", None) else None
@@ -76,6 +84,17 @@ def main(argv=None):
             print(f"  {k:10s} {v:9.2f}")
         print(f"[circulation] {png}\n[circulation] {csv}\n[circulation] {js}")
         return
+    if a.cmd == "dental":
+        from .dental import GingivaParams
+        from .dental_report import run as run_dental
+        kw = {}
+        for kv in a.set:
+            k, v = kv.split("=", 1)
+            cur = getattr(GingivaParams(), k)
+            kw[k] = (v.lower() in ("1", "true", "yes")) if isinstance(cur, bool) else type(cur)(v)
+        run_dental(os.path.join("output", "dental", a.name), h=a.h, params=GingivaParams(**kw),
+                   arches=("upper", "lower") if a.arch == "both" else (a.arch,), renders=not a.no_render)
+        return 0
     if a.cmd == "view":
         from .viewer import run
         run()

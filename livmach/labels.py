@@ -25,6 +25,9 @@ MAX_SHIFT_MM = 25.0                         # bounding-box margin for moving org
 def pretty(name):
     """'Femur.r' -> 'Femur (right)'"""
     name = re.sub(r"\.\d{3}$", "", name)                                    # Blender duplicate suffix
+    from .dental import fdi, tooth_label
+    if fdi(name):
+        return tooth_label(fdi(name))                                       # 'Tooth 16 (upper right first molar)'
     m = re.fullmatch(r"(.*)\.([lr])", name)
     return f"{m[1]} ({'left' if m[2] == 'l' else 'right'})" if m else name
 

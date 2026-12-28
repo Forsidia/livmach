@@ -23,17 +23,44 @@ from . import MODEL_DIR, ROOT, tissues
 from .catalog import SYSTEMS
 from .circulation import CirculationDriver
 from .contrast import LABELS as CONTRAST_LABELS
-from .motion import Motion, cardiac_phase, pulse_phase, respiratory_phase
+from .motion import JAW_MAX_DEG, JAW_SLIDE_MM, Motion, cardiac_phase, pulse_phase, respiratory_phase
 
 SLICER = os.environ.get("LIVMACH_SLICER", os.path.expanduser("~/Slicer/Slicer"))
 WEASIS = os.environ.get("LIVMACH_WEASIS", "/opt/weasis/bin/Weasis")
 
+# region views of the organ panel: None = whole body; else the organs shown (and framed by the camera); "z_of" (+ pad mm)
+# adds every organ centred in the z range of those organs
+REGION_VIEWS = {
+    "Whole body": None,
+    "Head & teeth": {"organs": ["skull", "maxilla", "mandible", "teeth_upper", "teeth_lower", "gingiva_upper",
+                                "gingiva_lower", "eyeballs", "lenses", "irises", "optic_nerves"], "clip_pad": 30.0},
+    # face scan: opaque skin over the head with the eyes and teeth (through the eyelid and lip openings)
+    "Face": {"organs": ["body", "eyeballs", "lenses", "irises", "teeth_upper", "teeth_lower", "gingiva_upper",
+                        "gingiva_lower"], "frame": ["skull", "mandible"], "opacity": {"body": 1.0},
+             "clip_pad": 40.0},
+    "Thorax": {"organs": ["lung_left", "lung_right", "airways", "heart", "coronary_arteries", "aorta",
+                          "pulmonary_arteries", "pulmonary_veins", "vena_cava", "ribcage", "costal_cartilage",
+                          "oesophagus", "thyroid"]},
+    "Abdomen": {"organs": ["liver", "gallbladder", "stomach", "small_intestine", "large_intestine", "pancreas",
+                           "spleen", "kidney_left", "kidney_right", "ureters", "bladder", "adrenals",
+                           "visceral_arteries", "portal_renal_veins", "aorta", "vena_cava", "pelvis"]},
+}
 HOVER_HZ = 30
 HOVER_MIN_OPACITY = 0.3     # hover looks through systems fainter than this (skin) unless nothing else is hit
 
-_VS_DEC = "//VTK::PositionVC::Dec\nin vec3 dBreath;\nin vec3 dHeart;\nin vec3 dPulse;"
-_VS_IMPL = ("vec4 vMC = vertexMC + vec4(uBreath * dBreath + uHeart * dHeart + uPulse * dPulse, 0.0);\n"
+_VS_DEC = "//VTK::PositionVC::Dec\nin vec3 dBreath;\nin vec3 dHeart;\nin vec3 dPulse;\nin float jawW;"
+# (uBreath, uHeart, uPulse, uJaw, uJawSlide, uJawPivot are custom uniforms: VTK declares them)
+# jaw: rotation about the x axis through the condyles (angle uJaw * jawW) + forward glide (livmach.motion.jaw_rotate)
+_VS_JAW = ("float jA = uJaw * jawW; float jC = cos(jA); float jS = sin(jA);\n"
+           "  vec3 jQ = vertexMC.xyz - uJawPivot;\n"
+           "  vec4 vJ = vec4(uJawPivot + vec3(jQ.x, jQ.y * jC - jQ.z * jS, jQ.y * jS + jQ.z * jC)"
+           " - vec3(0.0, uJawSlide * jawW, 0.0), 1.0);\n")
+_VS_IMPL = (_VS_JAW + "  vec4 vMC = vJ + vec4(uBreath * dBreath + uHeart * dHeart + uPulse * dPulse, 0.0);\n"
             "  vertexVCVSOutput = MCVCMatrix * vMC;\n  gl_Position = MCDCMatrix * vMC;")
+# normals turn with the jaw (VTK's own normal code stays; this follows it)
+_VS_NORMAL = ("//VTK::Normal::Impl\n  { float nA = uJaw * jawW; float nC = cos(nA); float nS = sin(nA);\n"
+              "    normalVCVSOutput = normalMatrix * vec3(normalMC.x, normalMC.y * nC - normalMC.z * nS,"
+              " normalMC.y * nS + normalMC.z * nC); }")
 
 
 # ---------------------------------------------------------------------------- X-ray preview (no Qt needed)
@@ -86,10 +113,11 @@ def run(smoke_dir=None, on_start=None):
                 kw = dict(self.kw)
                 model, motion, phases = kw.pop("model"), kw.pop("motion"), kw.pop("phases")
                 r, c = phases
+                jaw = kw.pop("jaw_deg", 0.0)
                 meshes = None
-                if r > 0 or c > 0:
-                    self.line.emit(f"[export] deforming meshes to breathing {r:.2f}, cardiac {c:.2f}")
-                    meshes = motion.deform(model.ct, [o["key"] for o in model.meta["organs"]], r, c)
+                if r > 0 or c > 0 or jaw > 0:
+                    self.line.emit(f"[export] deforming meshes to breathing {r:.2f}, cardiac {c:.2f}, jaw {jaw:.0f}°")
+                    meshes = motion.deform(model.ct, [o["key"] for o in model.meta["organs"]], r, c, jaw_deg=jaw)
                 cfg = export(model=model, meshes=meshes, log=self.line.emit,
                              extra_provenance={"respiratory_phase": r, "cardiac_phase": c}, **kw)
                 self.done.emit(cfg)
@@ -166,6 +194,7 @@ def run(smoke_dir=None, on_start=None):
             pl.enable_anti_aliasing("fxaa")
             meshes = self.model.view_meshes()
             self.actors, self.uniforms, self.actor_key = {}, [], {}
+            self.polys, self._clipped = {}, {}
             for o in self.meta["organs"]:
                 k = o["key"]
                 V, F = meshes[k + "_v"], meshes[k + "_f"]
@@ -174,13 +203,15 @@ def run(smoke_dir=None, on_start=None):
                 B, H, P = self.motion.fields(k, np.asarray(poly.points), F)
                 for name, arr in (("dBreath", B), ("dHeart", H), ("dPulse", P)):
                     poly.point_data[name] = arr
+                poly.point_data["jawW"] = self.motion.jaw_weight(k, np.asarray(poly.points))
+                self.polys[k] = poly
                 m = vtk.vtkOpenGLPolyDataMapper()
                 m.SetInputData(poly)
                 m.ScalarVisibilityOff()
                 # positions must reach the shader in mm: VTK's automatic VBO shift/scale (for coordinates far from
                 # the origin) would put vertexMC in normalised units and magnify the displacement fields
                 m.SetVBOShiftScaleMethod(0)                    # 0 = DISABLE_SHIFT_SCALE
-                for name in ("dBreath", "dHeart", "dPulse"):
+                for name in ("dBreath", "dHeart", "dPulse", "jawW"):
                     m.MapDataArrayToVertexAttribute(name, name, vtk.vtkDataObject.FIELD_ASSOCIATION_POINTS, -1)
                 a = vtk.vtkActor()
                 a.SetMapper(m)
@@ -193,9 +224,12 @@ def run(smoke_dir=None, on_start=None):
                 sp = a.GetShaderProperty()
                 sp.AddVertexShaderReplacement("//VTK::PositionVC::Dec", True, _VS_DEC, False)
                 sp.AddVertexShaderReplacement("//VTK::PositionVC::Impl", True, _VS_IMPL, False)
+                sp.AddVertexShaderReplacement("//VTK::Normal::Impl", True, _VS_NORMAL, False)
                 u = sp.GetVertexCustomUniforms()
-                for name in ("uBreath", "uHeart", "uPulse"):
+                for name in ("uBreath", "uHeart", "uPulse", "uJaw", "uJawSlide"):
                     u.SetUniformf(name, 0.0)
+                piv = self.motion.jaw["pivot"] if self.motion.jaw else np.zeros(3)
+                u.SetUniform3f("uJawPivot", [float(x) for x in piv])
                 pl.add_actor(a, reset_camera=False, name=k)
                 self.actors[k] = a
                 self.uniforms.append(u)
@@ -309,7 +343,7 @@ def run(smoke_dir=None, on_start=None):
             self.tree = QtWidgets.QTreeWidget()
             self.tree.setHeaderLabels(["Structure", "Opacity"])
             self.tree.setMinimumHeight(260)
-            self.sys_items = {}
+            self.sys_items, self.sys_sliders = {}, {}
             for s, (sname, op) in SYSTEMS.items():
                 organs = [o for o in self.meta["organs"] if o["system"] == s]
                 if not organs:
@@ -323,6 +357,7 @@ def run(smoke_dir=None, on_start=None):
                 sl.setMaximumWidth(110)
                 sl.valueChanged.connect(lambda val, s=s: self._set_opacity(s, val / 100))
                 self.tree.setItemWidget(it, 1, sl)
+                self.sys_sliders[s] = sl
                 for o in organs:
                     c = QtWidgets.QTreeWidgetItem(it, [o["name"]])
                     c.setFlags(c.flags() | QtCore.Qt.ItemIsUserCheckable)
@@ -334,6 +369,15 @@ def run(smoke_dir=None, on_start=None):
             self.tree.itemChanged.connect(self._item_changed)
             self.tree.setColumnWidth(0, 220)
             v.addWidget(self.tree)
+            vrow = QtWidgets.QHBoxLayout()
+            vrow.addWidget(QtWidgets.QLabel("View"))
+            self.region_view = QtWidgets.QComboBox()
+            self.region_view.addItems(list(REGION_VIEWS))
+            self.region_view.setToolTip("Show one region of the body on its own (the checkboxes follow) and point the "
+                                        "camera at it")
+            self.region_view.currentTextChanged.connect(self._set_region_view)
+            vrow.addWidget(self.region_view, 1)
+            v.addLayout(vrow)
             row = QtWidgets.QHBoxLayout()
             for txt in ("front", "back", "left", "right"):
                 b = QtWidgets.QPushButton(txt.capitalize())
@@ -345,6 +389,69 @@ def run(smoke_dir=None, on_start=None):
             self.hover_on.toggled.connect(self._hover_toggled)
             v.addWidget(self.hover_on)
             self.lay.addWidget(box)
+
+        def _region_organs(self, name):
+            spec = REGION_VIEWS[name]
+            if spec is None:
+                return None
+            keys = set(spec.get("organs", ()))
+            if "z_of" in spec:                                   # every organ (but the skin) centred in that z range
+                bb = [self.by_key[k]["build"]["bbox_mm"] for k in spec["z_of"] if k in self.by_key]
+                z0, z1 = min(b[0][2] for b in bb) - spec.get("pad", 0), max(b[1][2] for b in bb) + spec.get("pad", 0)
+                for o in self.meta["organs"]:
+                    lo_, hi_ = o["build"]["bbox_mm"]
+                    if o["key"] != "body" and z0 <= (lo_[2] + hi_[2]) / 2 <= z1:
+                        keys.add(o["key"])
+            return {k for k in keys if k in self.by_key}
+
+        def _set_region_view(self, name):
+            keys = self._region_organs(name)
+            self.tree.blockSignals(True)
+            for i in range(self.tree.topLevelItemCount()):
+                it = self.tree.topLevelItem(i)
+                for j in range(it.childCount()):
+                    c = it.child(j)
+                    k = c.data(0, QtCore.Qt.UserRole)
+                    on = keys is None or k in keys
+                    c.setCheckState(0, QtCore.Qt.Checked if on else QtCore.Qt.Unchecked)
+                    self.actors[k].SetVisibility(on)
+                it.setCheckState(0, it.checkState(0))
+            self.tree.blockSignals(False)
+            if keys is None:
+                for sysk, sl in self.sys_sliders.items():        # default opacities (a view may have changed them)
+                    sl.setValue(int(self.meta["systems"][sysk]["opacity"] * 100))
+                self._clip_body(None)
+                self.reset_view()
+                return
+            rv = REGION_VIEWS[name]
+            for sysk, val in rv.get("opacity", {}).items():
+                self.sys_sliders[sysk].setValue(int(val * 100))
+            frame = [k for k in rv.get("frame", keys) if k != "body"]
+            bb = np.array([self.by_key[k]["build"]["bbox_mm"] for k in frame])
+            lo_, hi_ = bb[:, 0].min(0), bb[:, 1].max(0)
+            pad = rv.get("clip_pad", 15.0)
+            self._clip_body((lo_[2] - pad, hi_[2] + pad))
+            c = (lo_ + hi_) / 2
+            dist = 1.2 * np.max(hi_ - lo_) / (2 * np.tan(np.radians(15)))
+            self.pl.camera_position = [tuple(c + np.array([0, -dist, 0])), tuple(c), (0, 0, 1)]
+            self.pl.camera.view_angle = 30
+            self.pl.reset_camera_clipping_range()
+            self.pl.render()
+
+        def _clip_body(self, z_range):
+            """Body surface cut to a z slab of the region (the CPU copy keeps the motion attributes), or whole."""
+            if "body" not in self.actors:
+                return
+            if z_range is None:
+                poly = self.polys["body"]
+            else:
+                key = tuple(round(z, 1) for z in z_range)
+                if key not in self._clipped:
+                    full = self.polys["body"]
+                    poly = full.clip("z", origin=(0, 0, key[0]), invert=False)
+                    self._clipped[key] = poly.clip("-z", origin=(0, 0, key[1]), invert=False)
+                poly = self._clipped[key]
+            self.actors["body"].GetMapper().SetInputData(poly)
 
         def _swatch(self, col):
             pm = QtGui.QPixmap(12, 12)
@@ -403,6 +510,17 @@ def run(smoke_dir=None, on_start=None):
             for wdg in (self.hr, self.contract, self.resist):
                 wdg.valueChanged.connect(self._circ_params)
             self.circ_on.toggled.connect(lambda on: (self.contract.setEnabled(on), self.resist.setEnabled(on)))
+            self.jaw = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+            self.jaw.setRange(0, int(JAW_MAX_DEG * 10))
+            self.jaw.setEnabled(self.motion.jaw is not None)
+            self.jaw.setToolTip("Open / close the mouth: the mandible with the lower teeth and gums turns about the "
+                                "condyles (and glides forward); the skin of the lower face follows. Used by exports too.")
+            self.jaw_label = QtWidgets.QLabel("closed")
+            self.jaw.valueChanged.connect(self._set_jaw)
+            jrow = QtWidgets.QHBoxLayout()
+            jrow.addWidget(self.jaw, 1)
+            jrow.addWidget(self.jaw_label)
+            f.addRow("Jaw opening", jrow)
             self.phase_label = QtWidgets.QLabel()
             self.phase_label.setMinimumWidth(10)
             f.addRow("Phase", self.phase_label)
@@ -411,6 +529,23 @@ def run(smoke_dir=None, on_start=None):
             mb.clicked.connect(self._open_monitor)
             f.addRow(mb)
             return w
+
+        def jaw_deg(self):
+            return self.jaw.value() / 10.0
+
+        def _set_jaw(self, *_):
+            deg = self.jaw_deg()
+            for u in self.uniforms:
+                u.SetUniformf("uJaw", float(np.radians(deg)))
+                u.SetUniformf("uJawSlide", float(JAW_SLIDE_MM * deg / JAW_MAX_DEG))
+            if self.motion.jaw is None or deg == 0:
+                self.jaw_label.setText("closed")
+            else:                                       # opening between the incisal edges
+                tip = np.array([0.0, self.by_key["teeth_lower"]["build"]["bbox_mm"][0][1],
+                                self.by_key["teeth_lower"]["build"]["bbox_mm"][1][2]])
+                moved = self.motion.jaw_rotate(tip[None], np.ones(1), deg)[0]
+                self.jaw_label.setText(f"{deg:.0f}° · {np.linalg.norm(moved - tip):.0f} mm")
+            self.pl.render()
 
         def _circ_params(self, *_):
             self.circ.set(hr_bpm=self.hr.value(), contractility=self.contract.value() / 100,
@@ -484,6 +619,7 @@ def run(smoke_dir=None, on_start=None):
             self.preset = QtWidgets.QComboBox()
             self.presets = {"Chest": ["lung_left", "lung_right"], "Heart": ["heart"], "Upper abdomen": ["liver", "stomach", "spleen"],
                             "Kidneys": ["kidney_left", "kidney_right"], "Pelvis": ["pelvis", "bladder"], "Head": ["skull"],
+                            "Teeth & jaws": ["teeth_upper", "teeth_lower", "maxilla", "mandible"],
                             "Neck": ["thyroid"]}
             self.preset.addItems(["(custom)"] + list(self.presets))
             self.preset.currentTextChanged.connect(self._apply_preset)
@@ -731,7 +867,7 @@ def run(smoke_dir=None, on_start=None):
                       fov_mm=float(np.clip(max(b[1] - b[0], b[3] - b[2]), 200, 500)),
                       region_size_mm=(b[1] - b[0], b[3] - b[2], b[5] - b[4]),
                       model=self.model, motion=self.motion,
-                      phases=(self.r_phase.value() / 100, self.c_phase.value() / 100),
+                      phases=(self.r_phase.value() / 100, self.c_phase.value() / 100), jaw_deg=self.jaw_deg(),
                       contrast=self.contrast.currentData(), contrast_dose=self.dose.value() / 100,
                       arms="up" if self.arms_up.isChecked() else "down", detail=self.detail.isChecked())
             self.export_btn.setEnabled(False)

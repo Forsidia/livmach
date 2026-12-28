@@ -21,8 +21,13 @@ the pulse wave along their surface normals.
 """
 import numpy as np
 
+JAW = {"mandible", "teeth_lower", "gingiva_lower"}     # rotate with the jaw as one rigid body
+JAW_SLIDE_MM = 8.0      # forward glide of the condyles at JAW_MAX_DEG (rotation + translation of real opening)
+JAW_MAX_DEG = 30.0      # ~45-50 mm between the incisal edges
+
 RIGID = {"skull", "spine", "shoulder_girdle", "arm_bones", "pelvis", "leg_bones", "brain", "spinal_cord",
-         "eyeballs", "lenses", "irises", "optic_nerves"}
+         "eyeballs", "lenses", "irises", "optic_nerves", "maxilla", "mandible", "teeth_upper", "teeth_lower",
+         "gingiva_upper", "gingiva_lower"}
 WALL = {"body", "ribcage", "costal_cartilage"}
 LUNGS = {"lung_right", "lung_left"}
 
@@ -62,6 +67,15 @@ class Motion:
         self.half_w = float((L1[0] - L0[0]) / 2)                    # lung half-width
         self.y_back = float(L1[1])                                  # posterior lung surface
         self.y_front = float(L0[1]) - 25.0                          # ~ anterior chest wall
+        # jaw: hinge through the condyles; the skin of the lower face follows with a smooth weight
+        mand = next((o for o in meta["organs"] if o["key"] == "mandible"), None)
+        self.jaw = None
+        if mand and mand["build"].get("condyles") and "teeth_upper" in by and "teeth_lower" in by:
+            c = np.array(mand["build"]["condyles"])
+            m0, m1 = np.array(mand["build"]["bbox_mm"][0]), np.array(mand["build"]["bbox_mm"][1])
+            body = next((o for o in meta["organs"] if o["key"] == "body"), {"build": {}})
+            self.jaw = dict(pivot=c.mean(0), lip_z=(by["teeth_upper"][0][2] + by["teeth_lower"][1][2]) / 2,
+                            lo=m0, hi=m1, y_back=float(c[:, 1].mean()), mouth=body["build"].get("mouth"))
         h0, h1 = np.array(by["heart"][0]), np.array(by["heart"][1])
         self.heart_c = (h0 + h1) / 2
         self.heart_r = float(np.max(h1 - h0) / 2)
@@ -116,14 +130,59 @@ class Motion:
                 P = vertex_normals(V.astype(np.float32), F).astype(np.float64) * PULSE_MM
         return B.astype(np.float32), H.astype(np.float32), P.astype(np.float32)
 
-    def deform(self, meshes, keys, r, c, a=None, breath_scale=1.0):
-        """Copy of `meshes` ({key_v, key_f}) moved to phases r (breathing), c (cardiac), a (pulse; default c)."""
+    # ------------------------------------------------------------------ jaw
+    def jaw_weight(self, key, V):
+        """How much each rest-pose vertex follows the jaw (0..1): 1 for the mandible, lower teeth and gums; the skin
+        of the lower face, chin and under the jaw by a smooth weight (below the lip line, around the mandible)."""
+        V = np.asarray(V, np.float64)
+        if self.jaw is None:
+            return np.zeros(len(V), np.float32)
+        if key in JAW:
+            return np.ones(len(V), np.float32)
+        if key != "body":
+            return np.zeros(len(V), np.float32)
+        j = self.jaw
+        x, y, z = V[:, 0], V[:, 1], V[:, 2]
+        half = max(abs(j["lo"][0]), abs(j["hi"][0]))
+        m = j["mouth"]
+        if m:
+            # split surface: the oral fissure at the front (livmach.face), the occlusal plane inside the mouth;
+            # sharp across the lips and the vestibule, a broad blend over the cheeks
+            ax = np.abs(x)
+            zs = (m["z_f"] + m["curve"] * np.clip(ax / m["x_c"], 0, 1) ** 2
+                  + m["slope"] * (np.clip(y, m["y_inc"], m["y_mol"]) - m["y_inc"]))
+            T = 1.5 + 18.0 * _smoothstep((ax - m["x_c"]) / 12.0)
+            split = _smoothstep((zs - z) / T + 0.5)
+        else:
+            split = _smoothstep((j["lip_z"] - z) / 4.0)
+        # full weight down to 10 mm under the chin (the soft tissue around the symphysis goes with it), then a
+        # 40 mm blend into the neck
+        w = (split * _smoothstep((z - (j["lo"][2] - 50.0)) / 40.0)
+             * _smoothstep((j["y_back"] - 5.0 - y) / 20.0) * _smoothstep((half + 12.0 - np.abs(x)) / 12.0))
+        return w.astype(np.float32)
+
+    def jaw_rotate(self, V, w, deg):
+        """Vertices V opened by `deg` degrees about the hinge (x axis through the condyles), weighted by w, with the
+        condyles gliding forward proportionally. Same formula as the viewer's vertex shader."""
+        if self.jaw is None or deg == 0:
+            return V
+        a = np.radians(deg) * w
+        q = np.asarray(V, np.float64) - self.jaw["pivot"]
+        ca, sa = np.cos(a), np.sin(a)
+        out = np.stack([q[:, 0], q[:, 1] * ca - q[:, 2] * sa, q[:, 1] * sa + q[:, 2] * ca], 1) + self.jaw["pivot"]
+        out[:, 1] -= JAW_SLIDE_MM * deg / JAW_MAX_DEG * w
+        return out.astype(np.float32)
+
+    def deform(self, meshes, keys, r, c, a=None, breath_scale=1.0, jaw_deg=0.0):
+        """Copy of `meshes` ({key_v, key_f}) moved to phases r (breathing), c (cardiac), a (pulse; default c), with
+        the jaw opened by jaw_deg degrees."""
         a = c if a is None else a
         out = {}
         for k in keys:
             V, F = meshes[k + "_v"], meshes[k + "_f"]
             B, H, P = self.fields(k, V, F)
-            out[k + "_v"] = (V + breath_scale * r * B + c * H + a * P).astype(np.float32)
+            V0 = self.jaw_rotate(V, self.jaw_weight(k, V), jaw_deg) if jaw_deg else V
+            out[k + "_v"] = (V0 + breath_scale * r * B + c * H + a * P).astype(np.float32)
             out[k + "_f"] = F
         return out
 
