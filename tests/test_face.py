@@ -74,3 +74,26 @@ def test_jaw_rigid_and_body_face():
     lo = np.array([[0.0, m["y_inc"] - 8, m["z_f"] - m["gap"] / 2 - 0.5]])
     assert mo.jaw_weight("body", up)[0] < 0.05
     assert mo.jaw_weight("body", lo)[0] > 0.95
+    # inverse (hover picking on the opened jaw)
+    w = np.linspace(0, 1, len(P))
+    assert np.allclose(mo.jaw_unrotate(mo.jaw_rotate(P, w, 25.0), w, 25.0), P, atol=1e-3)
+
+
+@pytest.mark.skipif(not os.path.exists(MODEL), reason="model not built")
+def test_hover_follows_opened_jaw():
+    from livmach.labels import HoverPicker
+    from livmach.motion import Motion
+    meta = json.load(open(MODEL))
+    mo = Motion(meta)
+    if mo.jaw is None:
+        pytest.skip("model built without condyles")
+    mv = np.load(os.path.join(os.path.dirname(MODEL), "meshes_view.npz"))
+    keys = ["teeth_lower", "teeth_upper", "mandible", "maxilla"]
+    p = HoverPicker({f"{k}_{s}": mv[f"{k}_{s}"] for k in keys for s in "vf"}, mo, os.path.dirname(MODEL))
+    V = mv["teeth_lower_v"]
+    tip = V[np.argmax(V[:, 2] - 0.3 * V[:, 1])]                  # front incisal edge of the lower incisors
+    tip_open = mo.jaw_rotate(tip[None], np.ones(1), 30.0)[0]
+    a, b = tip_open + [0, -200, 0], tip_open + [0, 30, 0]     # straight in from the front, at the opened tooth
+    assert p.pick(a, b, keys, jaw=30.0)[0] == "teeth_lower"
+    hit = p.pick(a, b, keys, jaw=0.0)
+    assert hit is None or hit[0] != "teeth_lower"

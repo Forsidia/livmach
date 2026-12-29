@@ -55,7 +55,7 @@ blood around the body and is coupled to the lungs. The waveforms the viewer and 
 ### 1.3 Link to the respiratory system
 * Replace the breathing waveform with a simple lung mechanics model: compliance, airway resistance,
   pleural pressure (−5 to −8 cmH2O), tidal volume ~500 ml. `r(t)` becomes lung volume above FRC.
-* Couplings, each switchable in the Simulation tab:
+* Couplings, each switchable in the Physiology pane:
   * **intrathoracic pressure → venous return**: stroke volume and pulse pressure vary with breathing
     (visible on the pleth and the new arterial pressure trace);
   * **respiratory sinus arrhythmia**: HR rises on inspiration (also gives the ECG heart-rate variability);
@@ -81,7 +81,7 @@ blood around the body and is coupled to the lungs. The waveforms the viewer and 
 ### 1.6 Contrast from the circulation (replaces the fixed phase tables)
 * Inject a bolus (site, volume, concentration, rate) and transport iodine through the compartments
   (indicator dilution), with per-organ uptake for enhancing parenchyma.
-* Phantom tab: *seconds after injection* instead of a fixed phase; *arterial* and *portal venous* become
+* Imaging (Anatomy pane): *seconds after injection* instead of a fixed phase; *arterial* and *portal venous* become
   presets (~35 s and ~70 s) that should reproduce today's numbers (aorta ~350 HU arterial).
 * Bolus-tracking curve (ROI HU over time in the aorta) shown before export, as on a scanner console.
 
@@ -193,7 +193,7 @@ changes the teeth (extract, decay, root canal, implant, bone loss, …). Every c
   larger than the FOV), metal artefacts, grey values that are not calibrated HU.
 * Dental outputs: axial / coronal / sagittal series, a **panoramic reconstruction** (curved MPR along the dental
   arch) and cross-sections perpendicular to the arch, as dental viewers show them.
-* Phantom tab: CBCT as a modality next to CT, with dental FOV presets (single quadrant, one jaw, both jaws,
+* Imaging (Anatomy pane): CBCT as a modality next to CT, with dental FOV presets (single quadrant, one jaw, both jaws,
   maxillofacial).
 * **Done when** a full-jaw CBCT runs in seconds on the GPU, enamel > dentin > cortical bone > soft tissue
   in the right order, the PDL space is visible at 0.2 mm voxels, and metal produces streaks.
@@ -274,7 +274,7 @@ one lane.
 | C10 | Vessel centrelines (skeletonise vessel solids → graph with radii) stored with the model | Graph connects aorta → leg arteries without gaps; tests on graph topology |
 | C11 | Blood-flow view: particles along centrelines, speed from flows, colour from saturation; vessel info on click | ≥ 60 fps with flow on |
 | C12 | Waveform DICOM with ABP / pleth / resp channels next to ECG | Opens in Weasis with all channels |
-| C13 | Bolus contrast: injection → iodine through compartments → per-organ mg I/ml; *seconds after injection* in the Phantom tab; arterial / portal venous presets; bolus-tracking curve | Presets reproduce today's HU (aorta ~350 HU arterial) within ±15 % |
+| C13 | Bolus contrast: injection → iodine through compartments → per-organ mg I/ml; *seconds after injection* in Imaging; arterial / portal venous presets; bolus-tracking curve | Presets reproduce today's HU (aorta ~350 HU arterial) within ±15 % |
 | C14–C17 | Track 2: muscular system FBX + catalogue (C14), fat map + BMI + visceral fat (C15), regional skin + cut view (C16), marrow / CSF / discs (C17) | as in section 2 |
 | C18–C21 | Track 3: joints + skinning + poses, arms-up replaces arm removal (C18), muscle actuation + bulging (C19), soft-tissue dynamics (C20), exercise → physiology, motion during scan (C21) | as in section 3 |
 

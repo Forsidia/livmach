@@ -10,3 +10,6 @@ __pycache__/
 /model/
 # phantom exports and ctsim scans
 /output/
+
+# vision deck (kept in Google Drive, not in git)
+/vision/

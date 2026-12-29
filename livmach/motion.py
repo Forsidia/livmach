@@ -173,6 +173,18 @@ class Motion:
         out[:, 1] -= JAW_SLIDE_MM * deg / JAW_MAX_DEG * w
         return out.astype(np.float32)
 
+    def jaw_unrotate(self, P, w, deg):
+        """Inverse of jaw_rotate for points P (n,3) moved with weight w (scalar or (n,)): their rest positions."""
+        P = np.asarray(P, np.float64)
+        if self.jaw is None or deg == 0:
+            return P
+        w = np.broadcast_to(np.asarray(w, np.float64), (len(P),))
+        q = P - self.jaw["pivot"]
+        q[:, 1] += JAW_SLIDE_MM * deg / JAW_MAX_DEG * w
+        a = np.radians(deg) * w
+        ca, sa = np.cos(a), np.sin(a)
+        return np.stack([q[:, 0], q[:, 1] * ca + q[:, 2] * sa, -q[:, 1] * sa + q[:, 2] * ca], 1) + self.jaw["pivot"]
+
     def deform(self, meshes, keys, r, c, a=None, breath_scale=1.0, jaw_deg=0.0):
         """Copy of `meshes` ({key_v, key_f}) moved to phases r (breathing), c (cardiac), a (pulse; default c), with
         the jaw opened by jaw_deg degrees."""

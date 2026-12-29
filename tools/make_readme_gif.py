@@ -39,7 +39,7 @@ def main():
 
     def record(win, app):
         win.timer.stop()                                    # we drive the clock
-        win.tabs.setCurrentIndex(0)
+        win.pane_btns.button(1).setChecked(True)          # Physiology: the live simulation
         win._open_monitor()
         mon = win.monitor
         mon.resize(1000, 500)

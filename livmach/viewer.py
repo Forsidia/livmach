@@ -19,7 +19,7 @@ import time
 
 import numpy as np
 
-from . import MODEL_DIR, ROOT, tissues
+from . import MODEL_DIR, ROOT, theme, tissues
 from .catalog import SYSTEMS
 from .circulation import CirculationDriver
 from .contrast import LABELS as CONTRAST_LABELS
@@ -29,21 +29,23 @@ SLICER = os.environ.get("LIVMACH_SLICER", os.path.expanduser("~/Slicer/Slicer"))
 WEASIS = os.environ.get("LIVMACH_WEASIS", "/opt/weasis/bin/Weasis")
 
 # region views of the organ panel: None = whole body; else the organs shown (and framed by the camera); "z_of" (+ pad mm)
-# adds every organ centred in the z range of those organs
+# adds every organ centred in the z range of those organs; "scan": the Imaging preset the scan box moves to
 REGION_VIEWS = {
     "Whole body": None,
     "Head & teeth": {"organs": ["skull", "maxilla", "mandible", "teeth_upper", "teeth_lower", "gingiva_upper",
-                                "gingiva_lower", "eyeballs", "lenses", "irises", "optic_nerves"], "clip_pad": 30.0},
+                                "gingiva_lower", "eyeballs", "lenses", "irises", "optic_nerves"], "clip_pad": 30.0,
+                     "scan": "Head"},
     # face scan: opaque skin over the head with the eyes and teeth (through the eyelid and lip openings)
     "Face": {"organs": ["body", "eyeballs", "lenses", "irises", "teeth_upper", "teeth_lower", "gingiva_upper",
                         "gingiva_lower"], "frame": ["skull", "mandible"], "opacity": {"body": 1.0},
-             "clip_pad": 40.0},
+             "clip_pad": 40.0, "scan": "Head"},
     "Thorax": {"organs": ["lung_left", "lung_right", "airways", "heart", "coronary_arteries", "aorta",
                           "pulmonary_arteries", "pulmonary_veins", "vena_cava", "ribcage", "costal_cartilage",
-                          "oesophagus", "thyroid"]},
+                          "oesophagus", "thyroid"], "scan": "Chest"},
     "Abdomen": {"organs": ["liver", "gallbladder", "stomach", "small_intestine", "large_intestine", "pancreas",
                            "spleen", "kidney_left", "kidney_right", "ureters", "bladder", "adrenals",
-                           "visceral_arteries", "portal_renal_veins", "aorta", "vena_cava", "pelvis"]},
+                           "visceral_arteries", "portal_renal_veins", "aorta", "vena_cava", "pelvis"],
+                "scan": "Upper abdomen"},
 }
 HOVER_HZ = 30
 HOVER_MIN_OPACITY = 0.3     # hover looks through systems fainter than this (skin) unless nothing else is hit
@@ -64,20 +66,45 @@ _VS_NORMAL = ("//VTK::Normal::Impl\n  { float nA = uJaw * jawW; float nC = cos(n
 
 
 # ---------------------------------------------------------------------------- X-ray preview (no Qt needed)
-def xray_image(view="AP", box=None, h=2.0):
-    """Windowed radiograph (uint8 [rows, cols], superior at the top) from the whole-body atlas, optionally
-    cropped to box = (x0, x1, y0, y1, z0, z1) mm."""
-    from .voxel import load_atlas, xray
-    a = load_atlas(MODEL_DIR, h)
-    lab, o = a["labels"], a["origin_xyz"]
-    if box is not None:
-        i0 = np.clip(np.floor((np.array(box[0::2]) - o) / h).astype(int), 0, None)
-        i1 = np.clip(np.ceil((np.array(box[1::2]) - o) / h).astype(int) + 1, None, lab.shape[::-1])
-        lab = lab[i0[2]:i1[2], i0[1]:i1[1], i0[0]:i1[0]]
-    img = xray(lab, h, view)
-    sel = img[img > 0.05]
-    lo, hi = np.percentile(sel, [2, 99.7]) if sel.size else (0, 1)
-    return (np.clip((img - lo) / max(hi - lo, 1e-6), 0, 1)[::-1] * 255).astype(np.uint8)
+XRAY_VOXELS = 60e6          # voxel budget of the X-ray preview's on-the-fly rasterisation of the scan box
+
+
+def xray_image(view="AP", box=None, h=None, model=None, meshes=None):
+    """Radiograph (uint8 [rows, cols], superior at the top). With box = (x0, x1, y0, y1, z0, z1) mm, the box is
+    rasterised on the fly from the CT meshes (optionally `meshes`, deformed to the current pose) at the finest h
+    within XRAY_VOXELS (0.5-2 mm); without a box, the whole body. (The 2 mm atlas used before lost the cortical
+    shells of skull and mandible, so bone barely showed.)"""
+    from .voxel import Model, rasterize, xray
+    model = model or Model()
+    if box is None:                                      # the whole body, with a margin
+        lo, hi = model.bounds()
+        box = (lo[0] - 10, hi[0] + 10, lo[1] - 10, hi[1] + 10, lo[2] - 10, hi[2] + 10)
+    b = np.asarray(box, float)
+    size = b[1::2] - b[0::2]
+    h = h or float(np.clip(np.cbrt(np.prod(size) / XRAY_VOXELS), 0.5, 2.0))
+    n = np.maximum(np.ceil(size / h).astype(int), 1)
+    lab, _ = rasterize(model, b[0::2] + h / 2, h, (int(n[2]), int(n[1]), int(n[0])), log=lambda *a: None,
+                       meshes=meshes)
+    return radiograph(xray(lab, h, view), h)
+
+
+def radiograph(p, h):
+    """Display processing of a line-integral image p (mu * mm, [z, u]) as in digital radiography: the slow
+    thickness trend (a head or chest is thickest in the middle) is partly removed by an unsharp mask from a
+    normalised (body-only) blur, so bone edges, air spaces and the teeth carry the contrast; then a window over
+    the body and a slight gamma. Bone white, air black."""
+    from scipy import ndimage
+    body = p > 0.1                                       # ~5 mm of soft tissue
+    if not body.any():
+        return np.zeros(p.shape, np.uint8)[::-1]
+    sig = 20.0 / h
+    m = body.astype(np.float32)
+    low = ndimage.gaussian_filter(p * m, sig) / np.maximum(ndimage.gaussian_filter(m, sig), 1e-3)
+    q = p - 0.7 * low
+    lo, hi = np.percentile(q[body], [1, 99.8])
+    out = np.clip((q - lo) / max(hi - lo, 1e-6), 0, 1) ** 0.85
+    out *= np.clip(p / 0.6, 0, 1)                        # skin edge fades into the air instead of a bright rim
+    return (out[::-1] * 255).astype(np.uint8)
 
 
 def save_xray(path, view="AP"):
@@ -136,41 +163,97 @@ def run(smoke_dir=None, on_start=None):
             self.by_key = {o["key"]: o for o in self.meta["organs"]}
             self.t0 = time.perf_counter()
             self.t_paused = 0.0
-            self.playing = True
+            self.playing = False                  # paused at start: Play in Physiology > Simulation
             self.last_cfg = None
             self.last_out = None
             self.monitor = None
             self.circ = CirculationDriver()
 
             split = QtWidgets.QSplitter()
+            split.setHandleWidth(1)
             self.setCentralWidget(split)
-            panel = QtWidgets.QWidget()
-            self.pl = QtInteractor(split)
-            scroll = QtWidgets.QScrollArea()
-            scroll.setWidget(panel)
-            scroll.setWidgetResizable(True)
-            scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)   # panel fits its width
-            scroll.setMinimumWidth(420)
-            split.addWidget(scroll)
-            split.addWidget(self.pl)
-            split.setStretchFactor(1, 1)
-            split.setSizes([440, 1400])
-            self.lay = QtWidgets.QVBoxLayout(panel)
-
+            # viewport column: toolbar over the 3D view
+            vp = QtWidgets.QWidget()
+            vl = QtWidgets.QVBoxLayout(vp)
+            vl.setContentsMargins(0, 0, 0, 0)
+            vl.setSpacing(0)
+            self.pl = QtInteractor(vp)
             self._build_scene()
-            self._build_organ_panel()
-            self.tabs = QtWidgets.QTabWidget()
-            self.tabs.addTab(self._build_sim_tab(), "Simulation")
-            self.tabs.addTab(self._build_phantom_tab(), "Phantom")
-            self.tabs.currentChanged.connect(self._mode_changed)
-            self.lay.addWidget(self.tabs)
+            vl.addWidget(self._build_view_bar())
+            vl.addWidget(self.pl, 1)
+            # side panel: Anatomy (structure) | Physiology (function)
+            side = QtWidgets.QWidget()
+            side.setObjectName("SidePanel")
+            side.setMinimumWidth(400)
+            sv = QtWidgets.QVBoxLayout(side)
+            sv.setContentsMargins(14, 14, 14, 8)
+            sv.setSpacing(10)
+            brand = QtWidgets.QVBoxLayout()
+            brand.setSpacing(0)
+            t = QtWidgets.QLabel("LivMach")
+            t.setObjectName("Brand")
+            st = QtWidgets.QLabel(f"Virtual human · {len(self.meta['organs'])} structures")
+            st.setObjectName("BrandSub")
+            brand.addWidget(t)
+            brand.addWidget(st)
+            sv.addLayout(brand)
+            sw = QtWidgets.QFrame()
+            sw.setObjectName("PaneSwitch")
+            sh = QtWidgets.QHBoxLayout(sw)
+            sh.setContentsMargins(3, 3, 3, 3)
+            sh.setSpacing(3)
+            self.pane_btns = QtWidgets.QButtonGroup(self)
+            for i, (txt, obj, tip) in enumerate((
+                    ("Anatomy", "AnatomyBtn", "Structure: systems and organs, imaging (later: histology)"),
+                    ("Physiology", "PhysiologyBtn", "Function: simulation and its parameters (later: pathology)"))):
+                b = QtWidgets.QPushButton(txt)
+                b.setObjectName(obj)
+                b.setCheckable(True)
+                b.setToolTip(tip)
+                b.setCursor(QtCore.Qt.PointingHandCursor)
+                self.pane_btns.addButton(b, i)
+                sh.addWidget(b)
+            sv.addWidget(sw)
+            self.panes = QtWidgets.QStackedWidget()
+            self.anat_tabs = self._pane_tabs("AnatomyTabs", [
+                ("Structures", self._build_organ_panel()),
+                ("Imaging", self._build_phantom_tab()),
+                ("Histology", None)])
+            self.imaging_page = self.anat_tabs.widget(1)
+            self.phys_tabs = self._pane_tabs("PhysiologyTabs", [
+                ("Simulation", self._build_sim_tab()),
+                ("Parameters", self._build_params_tab()),
+                ("Pathology", None)])
+            for obj, tabs in (("AnatomyPane", self.anat_tabs), ("PhysiologyPane", self.phys_tabs)):
+                page = QtWidgets.QWidget()
+                page.setObjectName(obj)
+                pv_ = QtWidgets.QVBoxLayout(page)
+                pv_.setContentsMargins(0, 0, 0, 0)
+                pv_.addWidget(tabs)
+                self.panes.addWidget(page)
+            sv.addWidget(self.panes, 1)
+            self.pane_btns.idToggled.connect(lambda i, on: on and (self.panes.setCurrentIndex(i), self._mode_changed()))
+            self.anat_tabs.currentChanged.connect(self._mode_changed)
+            self.pane_btns.button(0).setChecked(True)
+            # console (export / scan log), folded away until something is running
+            self.console_btn = QtWidgets.QPushButton()
+            self.console_btn.setObjectName("ConsoleToggle")
+            self.console_btn.setCheckable(True)
+            self.console_btn.setCursor(QtCore.Qt.PointingHandCursor)
             self.log = QtWidgets.QPlainTextEdit()
             self.log.setReadOnly(True)
             self.log.setMaximumBlockCount(2000)
-            self.log.setMinimumHeight(140)
-            self.lay.addWidget(self.log)
+            self.log.setMinimumHeight(150)
+            self.console_btn.toggled.connect(self._show_console)
+            sv.addWidget(self.console_btn)
+            sv.addWidget(self.log)
+            self._show_console(False)
+            split.addWidget(side)
+            split.addWidget(vp)
+            split.setStretchFactor(1, 1)
+            split.setSizes([450, 1400])
             # let combo boxes shrink with the panel (long export names otherwise force it wider)
-            for cb in panel.findChildren(QtWidgets.QComboBox):
+            for cb in side.findChildren(QtWidgets.QComboBox):
                 cb.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
                 cb.setMinimumContentsLength(8)
             self.status = self.statusBar()
@@ -189,7 +272,7 @@ def run(smoke_dir=None, on_start=None):
         # ------------------------------------------------------------ scene
         def _build_scene(self):
             pl = self.pl
-            pl.set_background("#1d2027", top="#3a4050")
+            pl.set_background(theme.VIEWPORT[0], top=theme.VIEWPORT[1])
             pl.enable_depth_peeling(6)
             pl.enable_anti_aliasing("fxaa")
             meshes = self.model.view_meshes()
@@ -246,7 +329,8 @@ def run(smoke_dir=None, on_start=None):
             self.hover_label = QtWidgets.QLabel(self, QtCore.Qt.ToolTip | QtCore.Qt.WindowTransparentForInput)
             self.hover_label.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
             self.hover_label.setTextFormat(QtCore.Qt.RichText)
-            self.hover_label.setStyleSheet("background:#1d2027; color:#f2f2f2; border:1px solid #6b7285; padding:4px;")
+            self.hover_label.setStyleSheet(f"background:{theme.CARD}; color:{theme.TEXT}; border:1px solid "
+                                           f"{theme.BORDER}; border-radius:6px; padding:5px 8px;")
             pl.iren.add_observer("MouseMoveEvent", self._on_hover_move)
             pl.iren.add_observer("LeaveEvent", lambda *_: self._hide_hover())
             # scan box (phantom mode)
@@ -256,9 +340,15 @@ def run(smoke_dir=None, on_start=None):
             self.box_widget.Off()
 
         def reset_view(self, view="front"):
-            lo, hi = self.model.bounds()
+            """Camera preset looking at the current framing box (the region view's, else the whole body)."""
+            box = getattr(self, "_frame_box", None)
+            if box is None:
+                lo, hi = self.model.bounds()
+                dist = 1.15 * (hi[2] - lo[2]) / (2 * np.tan(np.radians(15)))
+            else:
+                lo, hi = box
+                dist = 1.2 * np.max(hi - lo) / (2 * np.tan(np.radians(15)))
             c = (lo + hi) / 2
-            dist = 1.15 * (hi[2] - lo[2]) / (2 * np.tan(np.radians(15)))
             dirs = {"front": (0, -1, 0), "back": (0, 1, 0), "left": (1, 0, 0), "right": (-1, 0, 0)}
             d = np.array(dirs[view], float)
             self.pl.camera_position = [tuple(c + d * dist), tuple(c), (0, 0, 1)]
@@ -334,16 +424,128 @@ def run(smoke_dir=None, on_start=None):
                 op = a.GetProperty().GetOpacity()
                 if a.GetVisibility() and op > 0:
                     (solid if op >= HOVER_MIN_OPACITY else faint).append(k)
-            return self.hover.pick(*ends, solid, *self._phase) or self.hover.pick(*ends, faint, *self._phase)
+            jaw = self.jaw_deg()
+            return (self.hover.pick(*ends, solid, *self._phase, jaw=jaw)
+                    or self.hover.pick(*ends, faint, *self._phase, jaw=jaw))
 
         # ------------------------------------------------------------ organ panel
+        def _pane_tabs(self, obj, pages):
+            """A pane's sub-sections: each page scrolls on its own; a None page is a placeholder for later."""
+            tabs = QtWidgets.QTabWidget()
+            tabs.setObjectName(obj)
+            tabs.setDocumentMode(True)
+            for i, (name, page) in enumerate(pages):
+                if page is None:
+                    page = QtWidgets.QLabel(f"{name}: planned (see ROADMAP.md)")
+                    page.setObjectName("Hint")
+                    page.setAlignment(QtCore.Qt.AlignCenter)
+                    tabs.addTab(page, name)
+                    tabs.setTabEnabled(i, False)
+                    tabs.setTabToolTip(i, f"{name}: planned")
+                    continue
+                sc = QtWidgets.QScrollArea()
+                sc.setWidget(page)
+                sc.setWidgetResizable(True)
+                sc.setFrameShape(QtWidgets.QFrame.NoFrame)
+                sc.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)   # pages fit the panel's width
+                tabs.addTab(sc, name)
+            return tabs
+
+        @staticmethod
+        def _page():
+            """(page widget, its vertical layout) for a pane section: cards stacked from the top."""
+            w = QtWidgets.QWidget()
+            v = QtWidgets.QVBoxLayout(w)
+            v.setContentsMargins(0, 4, 6, 8)
+            v.setSpacing(4)
+            return w, v
+
+        @staticmethod
+        def _card(title, layout=None):
+            box = QtWidgets.QGroupBox(title)
+            lay = layout or QtWidgets.QFormLayout()
+            if isinstance(lay, QtWidgets.QFormLayout):
+                lay.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
+                lay.setLabelAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+                lay.setHorizontalSpacing(12)
+                lay.setVerticalSpacing(8)
+            box.setLayout(lay)
+            return box, lay
+
+        @staticmethod
+        def _hint(text):
+            lab = QtWidgets.QLabel(text)
+            lab.setObjectName("Hint")
+            lab.setWordWrap(True)
+            return lab
+
+        def _build_view_bar(self):
+            bar = QtWidgets.QWidget()
+            bar.setObjectName("ViewBar")
+            h = QtWidgets.QHBoxLayout(bar)
+            h.setContentsMargins(12, 6, 10, 6)
+            h.setSpacing(4)
+            self.view_title = QtWidgets.QLabel("Whole body")
+            self.view_title.setObjectName("ViewTitle")
+            h.addWidget(self.view_title)
+            self.mode_chip = QtWidgets.QLabel()
+            self.mode_chip.setObjectName("ModeChip")
+            h.addSpacing(8)
+            h.addWidget(self.mode_chip)
+            h.addStretch(1)
+            h.addWidget(QtWidgets.QLabel("Camera"))
+            for txt in ("front", "back", "left", "right"):
+                b = QtWidgets.QToolButton()
+                b.setText(txt.capitalize())
+                b.setToolTip(f"Look at the current view from the {txt}")
+                b.clicked.connect(lambda _=False, t=txt: self.reset_view(t))
+                h.addWidget(b)
+            sep = QtWidgets.QFrame()
+            sep.setFrameShape(QtWidgets.QFrame.VLine)
+            sep.setStyleSheet(f"color: {theme.BORDER};")
+            h.addSpacing(6)
+            h.addWidget(sep)
+            h.addSpacing(6)
+            self.hover_on = QtWidgets.QToolButton()
+            self.hover_on.setText("Labels")
+            self.hover_on.setCheckable(True)
+            self.hover_on.setToolTip("Name the structure under the mouse")
+            self.hover_on.toggled.connect(self._hover_toggled)
+            h.addWidget(self.hover_on)
+            return bar
+
+        def _show_console(self, on):
+            self.log.setVisible(on)
+            self.console_btn.setChecked(on)
+            self.console_btn.setText(("▾" if on else "▸") + "  Console")
+
+        def _imaging_on(self):
+            """The Imaging section is open: the scan box is shown and the pose is the chosen phase, not animated."""
+            return self.panes.currentIndex() == 0 and self.anat_tabs.currentWidget() is self.imaging_page
+
+        def _show_imaging(self):
+            self.pane_btns.button(0).setChecked(True)
+            self.anat_tabs.setCurrentWidget(self.imaging_page)
+
         def _build_organ_panel(self):
-            box = QtWidgets.QGroupBox("Systems and organs")
-            v = QtWidgets.QVBoxLayout(box)
+            page, pv_ = self._page()
+            box, f = self._card("Region")
+            self.region_view = QtWidgets.QComboBox()
+            self.region_view.addItems(list(REGION_VIEWS))
+            self.region_view.setToolTip("Show one region of the body on its own (the checkboxes follow) and point the "
+                                        "camera at it")
+            self.region_view.currentTextChanged.connect(self._set_region_view)
+            f.addRow("View", self.region_view)
+            f.addRow(self._hint("Shows one region on its own and frames the camera on it; the camera buttons above "
+                                "the view keep that framing."))
+            pv_.addWidget(box)
+            box, v = self._card("Systems and organs", QtWidgets.QVBoxLayout())
             self.tree = QtWidgets.QTreeWidget()
             self.tree.setHeaderLabels(["Structure", "Opacity"])
-            self.tree.setMinimumHeight(260)
-            self.sys_items, self.sys_sliders = {}, {}
+            self.tree.setMinimumHeight(440)
+            self.tree.setAlternatingRowColors(True)
+            self.tree.setIndentation(14)
+            self.sys_items, self.sys_sliders, self.organ_sliders = {}, {}, {}
             for s, (sname, op) in SYSTEMS.items():
                 organs = [o for o in self.meta["organs"] if o["system"] == s]
                 if not organs:
@@ -365,30 +567,21 @@ def run(smoke_dir=None, on_start=None):
                     c.setData(0, QtCore.Qt.UserRole, o["key"])
                     col = QtGui.QColor.fromRgbF(*o["color"])
                     c.setIcon(0, self._swatch(col))
+                    osl = QtWidgets.QSlider(QtCore.Qt.Horizontal)      # this structure alone
+                    osl.setRange(0, 100)
+                    osl.setValue(int(op * 100))
+                    osl.setMaximumWidth(110)
+                    osl.setObjectName("OrganSlider")
+                    osl.setToolTip(f"Opacity of {o['name']}")
+                    osl.valueChanged.connect(lambda val, k=o["key"]: self._set_organ_opacity(k, val / 100))
+                    self.tree.setItemWidget(c, 1, osl)
+                    self.organ_sliders[o["key"]] = osl
                 self.sys_items[s] = it
             self.tree.itemChanged.connect(self._item_changed)
             self.tree.setColumnWidth(0, 220)
             v.addWidget(self.tree)
-            vrow = QtWidgets.QHBoxLayout()
-            vrow.addWidget(QtWidgets.QLabel("View"))
-            self.region_view = QtWidgets.QComboBox()
-            self.region_view.addItems(list(REGION_VIEWS))
-            self.region_view.setToolTip("Show one region of the body on its own (the checkboxes follow) and point the "
-                                        "camera at it")
-            self.region_view.currentTextChanged.connect(self._set_region_view)
-            vrow.addWidget(self.region_view, 1)
-            v.addLayout(vrow)
-            row = QtWidgets.QHBoxLayout()
-            for txt in ("front", "back", "left", "right"):
-                b = QtWidgets.QPushButton(txt.capitalize())
-                b.clicked.connect(lambda _=False, t=txt: self.reset_view(t))
-                row.addWidget(b)
-            v.addLayout(row)
-            self.hover_on = QtWidgets.QCheckBox("Labels on hover")
-            self.hover_on.setToolTip("Name the structure under the mouse")
-            self.hover_on.toggled.connect(self._hover_toggled)
-            v.addWidget(self.hover_on)
-            self.lay.addWidget(box)
+            pv_.addWidget(box, 1)
+            return page
 
         def _region_organs(self, name):
             spec = REGION_VIEWS[name]
@@ -405,6 +598,14 @@ def run(smoke_dir=None, on_start=None):
             return {k for k in keys if k in self.by_key}
 
         def _set_region_view(self, name):
+            self.view_title.setText(name)
+            # the scan box follows the region in view (Imaging > Scan region preset; Whole body: chest)
+            scan = (REGION_VIEWS[name] or {}).get("scan", "Chest")
+            if hasattr(self, "preset") and scan in self.presets:
+                if self.preset.currentText() == scan:
+                    self._apply_preset(scan)                    # re-centre even if the preset did not change
+                else:
+                    self.preset.setCurrentText(scan)
             keys = self._region_organs(name)
             self.tree.blockSignals(True)
             for i in range(self.tree.topLevelItemCount()):
@@ -420,23 +621,22 @@ def run(smoke_dir=None, on_start=None):
             if keys is None:
                 for sysk, sl in self.sys_sliders.items():        # default opacities (a view may have changed them)
                     sl.setValue(int(self.meta["systems"][sysk]["opacity"] * 100))
+                    self._set_opacity(sysk, sl.value() / 100)     # also resets single structures changed by hand
                 self._clip_body(None)
+                self._frame_box = None
                 self.reset_view()
                 return
             rv = REGION_VIEWS[name]
             for sysk, val in rv.get("opacity", {}).items():
                 self.sys_sliders[sysk].setValue(int(val * 100))
+                self._set_opacity(sysk, val)
             frame = [k for k in rv.get("frame", keys) if k != "body"]
             bb = np.array([self.by_key[k]["build"]["bbox_mm"] for k in frame])
             lo_, hi_ = bb[:, 0].min(0), bb[:, 1].max(0)
             pad = rv.get("clip_pad", 15.0)
             self._clip_body((lo_[2] - pad, hi_[2] + pad))
-            c = (lo_ + hi_) / 2
-            dist = 1.2 * np.max(hi_ - lo_) / (2 * np.tan(np.radians(15)))
-            self.pl.camera_position = [tuple(c + np.array([0, -dist, 0])), tuple(c), (0, 0, 1)]
-            self.pl.camera.view_angle = 30
-            self.pl.reset_camera_clipping_range()
-            self.pl.render()
+            self._frame_box = (np.asarray(lo_, float), np.asarray(hi_, float))
+            self.reset_view()
 
         def _clip_body(self, z_range):
             """Body surface cut to a z slab of the region (the CPU copy keeps the motion attributes), or whole."""
@@ -465,17 +665,27 @@ def run(smoke_dir=None, on_start=None):
                 self.pl.render()
 
         def _set_opacity(self, system, val):
+            """System slider: every structure of the system (their own sliders follow)."""
             for o in self.meta["organs"]:
                 if o["system"] == system:
                     self.actors[o["key"]].GetProperty().SetOpacity(val)
+                    sl = self.organ_sliders.get(o["key"])
+                    if sl is not None:
+                        sl.blockSignals(True)
+                        sl.setValue(int(round(val * 100)))
+                        sl.blockSignals(False)
+            self.pl.render()
+
+        def _set_organ_opacity(self, key, val):
+            self.actors[key].GetProperty().SetOpacity(val)
             self.pl.render()
 
         # ------------------------------------------------------------ simulation tab
         def _build_sim_tab(self):
-            w = QtWidgets.QWidget()
-            f = QtWidgets.QFormLayout(w)
-            f.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
-            self.play_btn = QtWidgets.QPushButton("Pause")
+            page, pv_ = self._page()
+            box, f = self._card("Playback")
+            self.play_btn = QtWidgets.QPushButton("Play")
+            self.play_btn.setObjectName("PrimaryPhys")
             self.play_btn.clicked.connect(self._toggle_play)
             f.addRow(self.play_btn)
             self.breath_on = QtWidgets.QCheckBox("Breathing")
@@ -483,17 +693,55 @@ def run(smoke_dir=None, on_start=None):
             self.heart_on = QtWidgets.QCheckBox("Heartbeat")
             self.heart_on.setChecked(True)
             row = QtWidgets.QHBoxLayout()
+            row.setSpacing(18)
             row.addWidget(self.breath_on)
             row.addWidget(self.heart_on)
+            row.addStretch(1)
             f.addRow(row)
-            self.rr = QtWidgets.QDoubleSpinBox(); self.rr.setRange(4, 40); self.rr.setValue(15); self.rr.setSuffix(" /min")
-            self.hr = QtWidgets.QDoubleSpinBox(); self.hr.setRange(30, 200); self.hr.setValue(72); self.hr.setSuffix(" bpm")
-            self.depth = QtWidgets.QSpinBox(); self.depth.setRange(0, 300); self.depth.setValue(100); self.depth.setSuffix(" %")
             self.speed = QtWidgets.QDoubleSpinBox(); self.speed.setRange(0.1, 4); self.speed.setValue(1.0); self.speed.setSuffix(" x")
-            f.addRow("Respiratory rate", self.rr)
-            f.addRow("Heart rate", self.hr)
-            f.addRow("Breathing depth", self.depth)
             f.addRow("Time scale", self.speed)
+            pv_.addWidget(box)
+            box, f = self._card("Live", QtWidgets.QVBoxLayout())
+            self.phase_label = QtWidgets.QLabel()
+            self.phase_label.setObjectName("Readout")
+            self.phase_label.setMinimumWidth(10)
+            self.phase_label.setWordWrap(True)
+            f.addWidget(self.phase_label)
+            mb = QtWidgets.QPushButton("Open body monitor")
+            mb.setToolTip("Bedside-monitor window in sync with the simulation; exports ECG as DICOM")
+            mb.clicked.connect(self._open_monitor)
+            f.addWidget(mb)
+            pv_.addWidget(box)
+            box, f = self._card("Movement")
+            self.jaw = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+            self.jaw.setRange(0, int(JAW_MAX_DEG * 10))
+            self.jaw.setEnabled(self.motion.jaw is not None)
+            self.jaw.setToolTip("Open / close the mouth: the mandible with the lower teeth and gums turns about the "
+                                "condyles (and glides forward); the skin of the lower face follows. Used by exports too.")
+            self.jaw_label = QtWidgets.QLabel("closed")
+            self.jaw_label.setMinimumWidth(80)
+            self.jaw.valueChanged.connect(self._set_jaw)
+            jrow = QtWidgets.QHBoxLayout()
+            jrow.addWidget(self.jaw, 1)
+            jrow.addWidget(self.jaw_label)
+            f.addRow("Jaw opening", jrow)
+            f.addRow(self._hint("Hinge about the condyles with a forward glide; exports and hover labels use the same "
+                                "pose."))
+            pv_.addWidget(box)
+            pv_.addStretch(1)
+            return page
+
+        def _build_params_tab(self):
+            page, pv_ = self._page()
+            box, f = self._card("Respiration")
+            self.rr = QtWidgets.QDoubleSpinBox(); self.rr.setRange(4, 40); self.rr.setValue(15); self.rr.setSuffix(" /min")
+            self.depth = QtWidgets.QSpinBox(); self.depth.setRange(0, 300); self.depth.setValue(100); self.depth.setSuffix(" %")
+            f.addRow("Respiratory rate", self.rr)
+            f.addRow("Breathing depth", self.depth)
+            pv_.addWidget(box)
+            box, f = self._card("Cardiovascular")
+            self.hr = QtWidgets.QDoubleSpinBox(); self.hr.setRange(30, 200); self.hr.setValue(72); self.hr.setSuffix(" bpm")
+            f.addRow("Heart rate", self.hr)
             self.circ_on = QtWidgets.QCheckBox("Circulation model")
             self.circ_on.setChecked(True)
             self.circ_on.setToolTip("Heartbeat and arterial pulse from the 0D circulation (heart, valves, systemic and "
@@ -507,28 +755,14 @@ def run(smoke_dir=None, on_start=None):
             self.resist.setToolTip("Systemic vascular resistance, % of normal")
             f.addRow("Contractility", self.contract)
             f.addRow("Vascular resistance", self.resist)
+            f.addRow(self._hint("0D model: heart, valves, systemic and pulmonary circuits. It drives the 3D heartbeat, "
+                                "the arterial pulse and the monitor."))
             for wdg in (self.hr, self.contract, self.resist):
                 wdg.valueChanged.connect(self._circ_params)
             self.circ_on.toggled.connect(lambda on: (self.contract.setEnabled(on), self.resist.setEnabled(on)))
-            self.jaw = QtWidgets.QSlider(QtCore.Qt.Horizontal)
-            self.jaw.setRange(0, int(JAW_MAX_DEG * 10))
-            self.jaw.setEnabled(self.motion.jaw is not None)
-            self.jaw.setToolTip("Open / close the mouth: the mandible with the lower teeth and gums turns about the "
-                                "condyles (and glides forward); the skin of the lower face follows. Used by exports too.")
-            self.jaw_label = QtWidgets.QLabel("closed")
-            self.jaw.valueChanged.connect(self._set_jaw)
-            jrow = QtWidgets.QHBoxLayout()
-            jrow.addWidget(self.jaw, 1)
-            jrow.addWidget(self.jaw_label)
-            f.addRow("Jaw opening", jrow)
-            self.phase_label = QtWidgets.QLabel()
-            self.phase_label.setMinimumWidth(10)
-            f.addRow("Phase", self.phase_label)
-            mb = QtWidgets.QPushButton("Body monitor…")
-            mb.setToolTip("Bedside-monitor window in sync with the simulation; exports ECG as DICOM")
-            mb.clicked.connect(self._open_monitor)
-            f.addRow(mb)
-            return w
+            pv_.addWidget(box)
+            pv_.addStretch(1)
+            return page
 
         def jaw_deg(self):
             return self.jaw.value() / 10.0
@@ -580,7 +814,7 @@ def run(smoke_dir=None, on_start=None):
                 u.SetUniformf("uPulse", float(a))
 
         def _tick(self):
-            if self.tabs.currentIndex() == 0:
+            if not self._imaging_on():
                 t = self._sim_time()
                 r = respiratory_phase(t, self.rr.value()) * self.depth.value() / 100 if self.breath_on.isChecked() else 0
                 use_circ = self.circ_on.isChecked() and self.heart_on.isChecked()
@@ -613,9 +847,8 @@ def run(smoke_dir=None, on_start=None):
 
         # ------------------------------------------------------------ phantom tab
         def _build_phantom_tab(self):
-            w = QtWidgets.QWidget()
-            f = QtWidgets.QFormLayout(w)
-            f.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
+            page, pv_ = self._page()
+            box, f = self._card("Scan region")
             self.preset = QtWidgets.QComboBox()
             self.presets = {"Chest": ["lung_left", "lung_right"], "Heart": ["heart"], "Upper abdomen": ["liver", "stomach", "spleen"],
                             "Kidneys": ["kidney_left", "kidney_right"], "Pelvis": ["pelvis", "bladder"], "Head": ["skull"],
@@ -623,16 +856,35 @@ def run(smoke_dir=None, on_start=None):
                             "Neck": ["thyroid"]}
             self.preset.addItems(["(custom)"] + list(self.presets))
             self.preset.currentTextChanged.connect(self._apply_preset)
-            f.addRow("Region preset", self.preset)
+            f.addRow("Preset", self.preset)
             self.spin = {}
-            for lab in ("Centre X (L)", "Centre Y (P)", "Centre Z (S)", "Size X", "Size Y", "Size Z"):
-                s = QtWidgets.QDoubleSpinBox()
-                s.setRange(-2000, 2000) if lab.startswith("Centre") else s.setRange(10, 2000)   # up to head-to-toe
-                s.setDecimals(0)
-                s.setSuffix(" mm")
-                s.valueChanged.connect(self._spin_changed)
-                self.spin[lab] = s
-                f.addRow(lab, s)
+            grid = QtWidgets.QGridLayout()
+            grid.setHorizontalSpacing(6)
+            grid.setVerticalSpacing(6)
+            for j, ax in enumerate(("X (L)", "Y (P)", "Z (S)")):
+                hl = QtWidgets.QLabel(ax)
+                hl.setObjectName("Hint")
+                grid.addWidget(hl, 0, j + 1, QtCore.Qt.AlignCenter)
+            for i, (row_name, labs) in enumerate((("Centre", ("Centre X (L)", "Centre Y (P)", "Centre Z (S)")),
+                                                  ("Size", ("Size X", "Size Y", "Size Z")))):
+                grid.addWidget(QtWidgets.QLabel(row_name), i + 1, 0)
+                for j, lab in enumerate(labs):
+                    s_ = QtWidgets.QDoubleSpinBox()
+                    s_.setRange(-2000, 2000) if lab.startswith("Centre") else s_.setRange(10, 2000)   # up to head-to-toe
+                    s_.setDecimals(0)
+                    s_.setSuffix(" mm")
+                    s_.setToolTip(lab)
+                    s_.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)    # three abreast: room for the digits
+                    s_.setMinimumWidth(40)
+                    s_.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
+                    s_.setAlignment(QtCore.Qt.AlignRight)
+                    s_.valueChanged.connect(self._spin_changed)
+                    self.spin[lab] = s_
+                    grid.addWidget(s_, i + 1, j + 1)
+            f.addRow(grid)
+            f.addRow(self._hint("Drag the yellow box in the view, or type the numbers (mm, patient LPS)."))
+            pv_.addWidget(box)
+            box, f = self._card("Phantom")
             self.voxel = QtWidgets.QComboBox()
             self.voxel.addItems(["0.5", "0.75", "1.0", "1.5", "2.0"])
             self.voxel.setCurrentText("1.0")
@@ -670,6 +922,8 @@ def run(smoke_dir=None, on_start=None):
                                    "trabecular bone (livmach.detail)")
             f.addRow(self.arms_up)
             f.addRow(self.detail)
+            pv_.addWidget(box)
+            box, f = self._card("CT scan")
             self.name = QtWidgets.QLineEdit("chest")
             f.addRow("Export name", self.name)
             self.scan_mode = QtWidgets.QComboBox()
@@ -677,7 +931,7 @@ def run(smoke_dir=None, on_start=None):
             self.scan_mode.setCurrentIndex(2)          # full: the whole box (fast backend: ~15-40 s)
             self.scan_mode.setToolTip("Simulated CT of the exported phantom (polychromatic X-ray physics, noise, "
                                       "FBP reconstruction) written as a DICOM series next to the ground truth")
-            f.addRow("Scan simulation", self.scan_mode)
+            f.addRow("Scan", self.scan_mode)
             from .ctscan import backends
             self.scan_backend = QtWidgets.QComboBox()
             self.scan_backend.addItem("Fast (GPU / CPU, seconds)", "fast")
@@ -687,13 +941,15 @@ def run(smoke_dir=None, on_start=None):
                 it.setEnabled(False)
                 it.setToolTip("Install gecatsim (ctsim/requirements-xcist.txt) to enable")
             f.addRow("Scanner", self.scan_backend)
-            self.scan_info = QtWidgets.QLabel()
-            self.scan_info.setWordWrap(True)
+            self.scan_info = self._hint("")
             f.addRow(self.scan_info)
             b = QtWidgets.QPushButton("Export phantom")
+            b.setObjectName("Primary")
             b.clicked.connect(self._export)
             self.export_btn = b
             f.addRow(b)
+            pv_.addWidget(box)
+            box, f = self._card("Results", QtWidgets.QVBoxLayout())
             erow = QtWidgets.QHBoxLayout()
             self.exports = QtWidgets.QComboBox()
             self.exports.setToolTip("Exports on disk (output/ctsim, output/ecg); Open in Slicer / Weasis use this one")
@@ -706,18 +962,21 @@ def run(smoke_dir=None, on_start=None):
                 bb.setToolTip(tip)
                 bb.clicked.connect(fn)
                 erow.addWidget(bb)
-            f.addRow(QtWidgets.QLabel("Saved exports (Open in Slicer / Weasis uses the selected one)"))
-            f.addRow(erow)
+            f.addLayout(erow)
+            f.addWidget(self._hint("Saved exports. Open in Slicer / Weasis uses the selected one; X-ray previews the "
+                                   "scan box."))
             row = QtWidgets.QGridLayout()
             for i, (txt, fn) in enumerate((("X-ray AP", lambda: self._xray("AP")), ("X-ray LAT", lambda: self._xray("LAT")),
                                            ("Open in Slicer", self._open_slicer), ("Open in Weasis", self._open_weasis))):
                 bb = QtWidgets.QPushButton(txt)
                 bb.clicked.connect(fn)
                 row.addWidget(bb, i // 2, i % 2)
-            f.addRow(row)
+            f.addLayout(row)
+            pv_.addWidget(box)
+            pv_.addStretch(1)
             self._set_box(*self._region_box(self.presets["Chest"]))
             self._refresh_exports()
-            return w
+            return page
 
         # ------------------------------------------------------------ saved exports
         def _refresh_exports(self, select=None):
@@ -842,17 +1101,23 @@ def run(smoke_dir=None, on_start=None):
                                    f"the whole body cross-section in-plane.")
 
         def _phantom_phase(self, *_):
-            if self.tabs.currentIndex() == 1:
+            if self._imaging_on():
                 r, c = self.r_phase.value() / 100, self.c_phase.value() / 100
                 self._set_phase(r, c, c)
                 self.pl.render()
 
-        def _mode_changed(self, idx):
-            if idx == 1:
+        def _mode_changed(self, *_):
+            if not hasattr(self, "imaging_page"):            # still building the panes
+                return
+            img = self._imaging_on()
+            if img:
                 self.box_widget.On()
                 self._phantom_phase()
             else:
                 self.box_widget.Off()
+            col, txt = (theme.ANATOMY, "Imaging · scan box") if img else (theme.PHYSIOLOGY, "Live simulation")
+            self.mode_chip.setText(txt)
+            self.mode_chip.setStyleSheet(f"color: {col}; border: 1px solid {col};")
             self.pl.render()
 
         # ------------------------------------------------------------ export / ctsim / external viewers
@@ -871,6 +1136,7 @@ def run(smoke_dir=None, on_start=None):
                       contrast=self.contrast.currentData(), contrast_dose=self.dose.value() / 100,
                       arms="up" if self.arms_up.isChecked() else "down", detail=self.detail.isChecked())
             self.export_btn.setEnabled(False)
+            self._show_console(True)
             self.worker = ExportWorker(kw)
             self.worker.line.connect(self._log)
             self.worker.done.connect(self._exported)
@@ -941,19 +1207,36 @@ def run(smoke_dir=None, on_start=None):
             self._log(f"[weasis] opening {', '.join(dirs)}")
 
         def _xray(self, view):
-            img = xray_image(view, box=self._bounds() if self.tabs.currentIndex() == 1 else None)
+            """X-ray preview of the scan box in the current pose (breathing / cardiac phase, jaw)."""
+            r, c = self.r_phase.value() / 100, self.c_phase.value() / 100
+            jaw = self.jaw_deg()
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                meshes = None
+                if r or c or jaw:
+                    meshes = self.motion.deform(self.model.ct, [o["key"] for o in self.meta["organs"]], r, c,
+                                                jaw_deg=jaw)
+                box = self._bounds()
+                img = xray_image(view, box=box, model=self.model, meshes=meshes)
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
             h, w = img.shape
             q = QtGui.QImage(np.ascontiguousarray(img).data, w, h, w, QtGui.QImage.Format_Grayscale8).copy()
             dlg = QtWidgets.QDialog(self)
-            dlg.setWindowTitle(f"X-ray preview ({view}, rest pose, 2 mm atlas)")
+            mm = (box[1] - box[0]) if view == "AP" else (box[3] - box[2])
+            dlg.setWindowTitle(f"X-ray preview ({view}, {mm:.0f} x {box[5] - box[4]:.0f} mm, "
+                               f"{'jaw %.0f°, ' % jaw if jaw else ''}breath {r:.2f}, heart {c:.2f})")
             lab = QtWidgets.QLabel()
-            scale = max(1, int(700 / max(h, 1)))
-            lab.setPixmap(QtGui.QPixmap.fromImage(q).scaled(w * scale * 2, h * scale * 2, QtCore.Qt.KeepAspectRatio,
+            lab.setAlignment(QtCore.Qt.AlignCenter)
+            scale = min(900 / max(h, 1), 1400 / max(w, 1))      # fit on screen, keep the aspect ratio
+            lab.setPixmap(QtGui.QPixmap.fromImage(q).scaled(int(w * scale), int(h * scale), QtCore.Qt.KeepAspectRatio,
                                                              QtCore.Qt.SmoothTransformation))
+            lab.setStyleSheet("background: black;")
             QtWidgets.QVBoxLayout(dlg).addWidget(lab)
             dlg.show()
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    theme.apply(app)
     win = Window()
     win.resize(1600, 1000)
     win.show()
@@ -966,11 +1249,11 @@ def run(smoke_dir=None, on_start=None):
             win.grab().save(os.path.join(smoke_dir, name + ".png"))
             win._log(f"[smoke] {name}: {win.fps_label.text()}")
 
-        steps = [(1500, lambda: (win._toggle_play(), win._set_phase(0, 0, 0), win.pl.render())),
+        steps = [(1500, lambda: (win._set_phase(0, 0, 0), win.pl.render())),
                  (1800, lambda: shot("rest")), (1900, win._toggle_play), (2000, win._open_monitor),
                  (2500, lambda: shot("simulation")),
                  (8500, lambda: win.monitor.grab().save(os.path.join(smoke_dir, "monitor.png"))),
-                 (8600, lambda: win.tabs.setCurrentIndex(1)),
+                 (8600, win._show_imaging),
                  (8700, lambda: win.r_phase.setValue(100)), (10000, lambda: shot("phantom")),
                  (10100, lambda: print(win.log.toPlainText())), (10200, app.quit)]
         for ms, fn in steps:

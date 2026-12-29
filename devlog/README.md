@@ -7,6 +7,7 @@ the current status.
 
 | Date | Highlights |
 |---|---|
+| [2026-12-29](2026-12-29.md) | Fixes: buccinator origin patches out of the skull (they hung in the open mouth, #10); view buttons frame the current region (#11); hover labels follow the opened jaw. **New viewer UI**: Anatomy (structure) / Physiology (function) panes, dark theme, viewport toolbar; per-structure opacity; X-ray preview from a fine on-the-fly raster of the scan box in the current pose. |
 | [2026-12-28](2026-12-28.md) | Dental D1/D2: teeth (FDI) and jaws out of the skull. **Procedural gingiva** (margin, papillae, sulcus, attached gingiva, MGJ) from the teeth and jaws, validated (watertight, no self-intersection, < 0.5 mm³ in teeth), `livmach dental` export. **Face** at 0.6 mm with eyelid and lip openings; **jaw opening** slider (also in exports). 43 tests. |
 | [2026-12-22](2026-12-22.md) | Roadmap written (`ROADMAP.md`): circulation + respiratory coupling, skin / fat / muscle detail, movement, dental CBCT + pathology panel. C1 + C2: 0D circulation model (118/73 mmHg, CO 5.1 L/min) and `livmach circulation` Wiggers diagram. C1b atria (20 % atrial kick); C3 the model drives the 3D heartbeat, pulse and monitor (new ABP trace). |
 | [2026-12-14](2026-12-14.md) | Eyes and optic nerves added (44 structures); labels on hover (CPU ray cast, follows the breathing body, no fps cost). |
@@ -31,6 +32,7 @@ the current status.
 * **#9** ~~Face of the body surface is a 2 mm / 6 mm-closed envelope~~: resolved, head at 0.6 mm with eyelid and lip
   openings. Left: the inside of the mouth is plain skin (no tongue), and there is no face-scan export yet
   ([2026-12-28](2026-12-28.md)).
-* **#10** Jaw opening: lower gingiva / mucosa float off the mandible when the jaw rotates ([2026-12-28](2026-12-28.md)).
-* **#11** View buttons (Front/Back/Left/Right) reset to whole-body framing inside region views ([2026-12-28](2026-12-28.md)).
+* **#10** ✅ Fixed 2026-12-29: the "mucosa" floating on jaw opening was the buccinator origin patches inside the
+  skull, now excluded ([2026-12-29](2026-12-29.md)).
+* **#11** ✅ Fixed 2026-12-29: view buttons frame the current region view ([2026-12-29](2026-12-29.md)).
 * **#5** Fast backend noise is about 0.6 × XCIST's at matched settings (simpler detector noise model).

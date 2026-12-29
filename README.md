@@ -40,11 +40,11 @@ The new one starts from a whole body and works inward.
 | **Circulation** | 0D model of the heart (four chambers, valves) and the systemic and pulmonary circuits: 118/73 mmHg, 5.1 L/min at rest; it drives the 3D heartbeat, the arterial pulse and the monitor; heart rate, contractility and vascular resistance are adjustable |
 | **Body monitor** | bedside-monitor window: ECG (lead II), arterial pressure, SpO2 pleth, respiration, HR / ABP / SpO2 / RR, in sync with the 3D heart and lungs; **12-lead ECG export as DICOM** for any duration |
 | **Face, teeth and gums** | head built at 0.6 mm with eyelid and lip openings, so the eyes and teeth show through the skin; 28 teeth (FDI-labelled), separate maxilla and mandible, and **procedural gingiva** (margin, papillae, sulcus, attached gingiva, mucogingival junction; [docs/gingiva.md](docs/gingiva.md)); a **jaw-opening** control turns the mandible, lower teeth, gums and lower face about the condyles, in the viewer and in exports |
-| **X-ray preview** | instant AP / lateral radiograph of the body or the chosen region |
+| **X-ray preview** | AP / lateral radiograph of the scan box in the current pose (breathing, heartbeat, jaw), rasterised at up to 0.5 mm with radiography-style display processing; a few seconds |
 | **Fast** | the full model rebuilds from the source atlas in ~1 min; a 1 mm chest phantom (385 M sub-voxels) exports in ~20 s on an NVIDIA GPU, ~23 s on the CPU alone |
 
 <p>
-<img src="docs/images/xray_preview.png" height="360" alt="X-ray preview">
+<img src="docs/images/xray_preview.png" height="360" alt="X-ray preview: chest AP and head lateral with the jaw open">
 <img src="docs/images/contrast_arterial.png" height="180" alt="Arterial-phase ground truth">
 </p>
 
@@ -103,38 +103,54 @@ Waveform Storage for longer recordings (int16, 2.5 µV/LSB, 250–1000 Hz). Weas
 
 ## The viewer
 
-![LivMach viewer in phantom mode](docs/images/viewer_phantom_mode.png)
+The side panel is split into **Anatomy** (structure) and **Physiology** (function). Anatomy holds the structures
+and imaging (histology will join it); Physiology holds the live simulation and its parameters (pathology will join
+it). Above the 3D view: the current view, the mode, the camera presets and hover labels.
 
-* **Systems and organs:** show or hide anything, set opacity per system, click a structure to see its name,
+![LivMach viewer, Anatomy pane: Imaging with the scan box over the chest](docs/images/viewer_anatomy.png)
+
+![LivMach viewer, Physiology pane: live simulation in the Thorax view](docs/images/viewer_physiology.png)
+
+### Anatomy
+
+* **Structures:** show or hide anything, set opacity per system or per structure, click a structure to see its name,
   tissue, density, CT number and volume.
-* **Region views:** *Whole body*, *Head & teeth*, *Thorax* or *Abdomen* shows just that region and frames it;
-  the checkboxes follow, so any structure can be added back.
-* **Face and jaw:** the head is built at 0.6 mm, with eyelid and lip openings, so the eyes and teeth show through the
-  skin (*Face* view). The *Jaw opening* slider turns the mandible, lower teeth, gums and lower face about the
-  condyles; exports use the same opening.
-* **Labels on hover** (checkbox, off by default): names the individual Z-Anatomy structure under the mouse,
-  e.g. *Femur (right)*. One CPU ray cast per mouse move, no label objects in the scene and no extra rendering.
-* **Simulation:** play or pause, respiratory and heart rate, breathing depth, time scale; *Circulation model*
-  (on by default) with contractility and vascular resistance, and the live ABP, stroke volume and cardiac
-  output. The heart contracts with the model's left-ventricular volume and the arteries widen with its aortic
-  pressure, so a weaker heart visibly moves less. Motion is applied in a vertex shader, so the GPU moves the vertices and each frame only updates three numbers per organ.
-* **Body monitor** (button in the Simulation tab, opens its own window): ECG lead II, arterial pressure
+* **Region views:** *Whole body*, *Face*, *Head & teeth*, *Thorax* or *Abdomen* shows just that region and frames it;
+  the checkboxes follow, so any structure can be added back. The camera buttons (*Front / Back / Left / Right*)
+  keep the region's framing.
+* **Face:** the head is built at 0.6 mm, with eyelid and lip openings, so the eyes and teeth show through the
+  skin.
+* **Labels on hover** (toolbar toggle, off by default): names the individual Z-Anatomy structure under the mouse,
+  e.g. *Femur (right)*, on the moving body too (breathing, heartbeat, opened jaw). One CPU ray cast per mouse
+  move, no label objects in the scene and no extra rendering.
+* **Imaging:** the yellow box is the scan region (drag it, type centre and size, or pick a preset). Phantom settings
+  are voxel size, supersampling, breathing and cardiac phase, and contrast phase and dose.
+  * **CT scan:** *Export only*, *Export + quick CT scan* (32 mm) or *Export + full CT scan*, with
+    the fast scanner (default) or XCIST (if installed). The scan runs in a background process and its log
+    streams into the console.
+  * **Results:** every export in `output/` (phantoms with their scans, and ECGs), newest first, or
+    *Browse…* for any folder. *Open in Slicer* / *Open in Weasis* open the selected one, including the
+    simulated scans and ECGs; *X-ray AP / LAT* preview the scan box.
+
+### Physiology
+
+* **Simulation:** play or pause, breathing and heartbeat on / off, time scale, and a live readout of the phases,
+  ABP, stroke volume and cardiac output. Motion is applied in a vertex shader, so the GPU moves the vertices
+  and each frame only updates three numbers per organ.
+* **Movement:** the *Jaw opening* slider turns the mandible, lower teeth, gums and lower face about the
+  condyles (with a forward glide); exports and hover labels use the same pose.
+* **Parameters:** respiratory rate and breathing depth; heart rate and the *Circulation model* (on by default)
+  with contractility and vascular resistance. The heart contracts with the model's left-ventricular volume and
+  the arteries widen with its aortic pressure, so a weaker heart visibly moves less.
+* **Body monitor** (*Open body monitor* in Simulation, its own window): ECG lead II, arterial pressure
   (ABP), pleth, respiration and HR / ABP / SpO2 / RR, driven by the same clock as the 3D motion: the R waves are
   the circulation model's beats and come just before each contraction. *Export ECG DICOM* writes 12-lead or lead II, any duration from 1 s to 10 min.
   The ECG is a heart-vector model projected on the 12 leads, so the leads are mutually consistent.
-* **Phantom:** the yellow box is the scan region (drag it, type centre and size, or pick a preset). Settings
-  are voxel size, supersampling, breathing and cardiac phase, and contrast phase and dose.
-* **Scan simulation:** *Export only*, *Export + quick CT scan* (32 mm) or *Export + full CT scan*, with
-  the fast scanner (default) or XCIST (if installed). The scan runs in a background process and its log
-  streams into the viewer.
-* **Saved exports:** every export in `output/` (phantoms with their scans, and ECGs), newest first, or
-  *Browse…* for any folder. *Open in Slicer* / *Open in Weasis* open the selected one, including the
-  simulated scans and ECGs.
 
 ### Body monitor and ECG
 
 The body monitor shows the twin's vital signs live, like a bedside monitor, and follows the 3D model:
-change the heart rate or breathing in the Simulation tab and the traces and numbers follow.
+change the heart rate or breathing in the Physiology pane and the traces and numbers follow.
 
 ![LivMach body monitor: ECG lead II, pleth and respiration with HR, SpO2 and RR](docs/images/body_monitor.png)
 

@@ -76,7 +76,9 @@ ORGANS = [
 
     # ---------------------------------------------------------------- skeleton
     _o("skull", "Skull", "skeleton", "cortical_bone", S, BONE,
-       under=[r"Cranium\.g", r"Extracranial bones of head\.g"], exclude=[r"^Maxilla\.[lr]$", r"^Mandible$"],
+       under=[r"Cranium\.g", r"Extracranial bones of head\.g"],
+       # the buccinator origin patches lie on both alveolar processes: they would hang in the mouth when the jaw opens
+       exclude=[r"^Maxilla\.[lr]$", r"^Mandible$", r"^Bucinator\."],
        voxel_mm=0.6, order=90, shell_mm=1.5, view_tris=50_000),
     # jaws apart from the skull (dental lane D2): the gingiva and the teeth are built against them
     _o("maxilla", "Maxillae", "skeleton", "cortical_bone", S, BONE, names=[r"Maxilla\.[lr]"], voxel_mm=0.4,

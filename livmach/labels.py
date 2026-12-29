@@ -15,7 +15,7 @@ import re
 import numpy as np
 
 from . import EXTRACT_DIR, MODEL_DIR
-from .motion import RIGID
+from .motion import JAW, RIGID
 
 FILE = "part_labels.npz"
 PATCH = re.compile(r"\.[oe]\d*[lr]?$")      # muscle origin / insertion patches on bones: not structures of their own
@@ -91,31 +91,54 @@ class HoverPicker:
             return float(self._t), int(self._id)
         return None
 
-    def pick(self, a, b, keys, r=0.0, c=0.0):
+    def _rest_ray(self, k, a, b, jaw):
+        """The ray a-b carried into organ k's rest frame for a jaw opening of `jaw` degrees: exact for the rigid jaw
+        organs (weight 1); the skin, whose weight varies, is handled per hit in pick."""
+        if jaw and k in JAW:
+            a, b = self.motion.jaw_unrotate(np.stack([a, b]), 1.0, jaw)
+        return a, b
+
+    def pick(self, a, b, keys, r=0.0, c=0.0, jaw=0.0):
         """(organ key, structure name or None) of the first hit from a to b among organs `keys`, at breathing
-        phase r and cardiac phase c. None if the ray hits nothing."""
+        phase r, cardiac phase c and jaw opening `jaw` degrees. None if the ray hits nothing."""
         a, b = np.asarray(a, float), np.asarray(b, float)
         d = b - a
-        inv = 1.0 / np.where(np.abs(d) < 1e-12, 1e-12, d)
         cand = []
         for k in keys:
-            t0, t1 = (self.organs[k][1] - a) * inv, (self.organs[k][2] - a) * inv
+            ak, bk = self._rest_ray(k, a, b, jaw)
+            dk = bk - ak
+            inv = 1.0 / np.where(np.abs(dk) < 1e-12, 1e-12, dk)
+            margin = MAX_SHIFT_MM if (jaw and k == "body") else 0.0          # the opened lower face leaves the box
+            t0, t1 = (self.organs[k][1] - margin - ak) * inv, (self.organs[k][2] + margin - ak) * inv
             tn, tf = max(np.minimum(t0, t1).max(), 0.0), min(np.maximum(t0, t1).min(), 1.0)
             if tn <= tf:
-                cand.append((tn, tf, k))
+                cand.append((tn, tf, k, ak, bk))
         best = None
-        for tn, tf, k in sorted(cand):                                      # nearest box first
+        for tn, tf, k, ak, bk in sorted(cand, key=lambda e: e[0]):          # nearest box first
             if best and tn > best[0]:
                 break
             loc = self.organs[k][0]
-            if k in RIGID or (r == 0 and c == 0):
-                hit = self._cast(loc, a, b)
+            moving = k not in RIGID and (r or c)
+            skin_jaw = bool(jaw) and k == "body" and self.motion.jaw is not None
+            if not moving and not skin_jaw:
+                hit = self._cast(loc, ak, bk)
             else:
+                # the displacement (breathing, heartbeat, jaw) where the ray meets the organ, refined from the hit
                 t = (tn + tf) / 2
-                for _ in range(3):                                          # displacement where the ray meets the organ
-                    B, H, _p = self.motion.fields(k, (a + t * d)[None])
-                    s = r * B[0] + c * H[0]
-                    hit = self._cast(loc, a - s, b - s)
+                for _ in range(4):
+                    p = a + t * d
+                    s = np.zeros(3)
+                    if moving:
+                        B, H, _p = self.motion.fields(k, p[None])
+                        s = r * B[0] + c * H[0]
+                    a2, b2 = ak - s, bk - s
+                    if skin_jaw:
+                        w = float(self.motion.jaw_weight(k, (p - s)[None])[0])
+                        for _ in range(2):                                  # weight at the rest point
+                            q = self.motion.jaw_unrotate((p - s)[None], w, jaw)
+                            w = float(self.motion.jaw_weight(k, q)[0])
+                        a2, b2 = self.motion.jaw_unrotate(np.stack([a2, b2]), w, jaw)
+                    hit = self._cast(loc, a2, b2)
                     if hit is None or abs(hit[0] - t) * np.linalg.norm(d) < 1.0:
                         break
                     t = hit[0]
